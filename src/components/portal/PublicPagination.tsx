@@ -48,8 +48,7 @@ export function PublicPagination({
                 />
               ) : (
                 <PaginationPrevious
-                  aria-disabled="true"
-                  tabIndex={-1}
+                  render={<span aria-disabled="true" tabIndex={-1} />}
                   className="pointer-events-none opacity-50"
                 />
               )}
@@ -77,8 +76,7 @@ export function PublicPagination({
                 />
               ) : (
                 <PaginationNext
-                  aria-disabled="true"
-                  tabIndex={-1}
+                  render={<span aria-disabled="true" tabIndex={-1} />}
                   className="pointer-events-none opacity-50"
                 />
               )}
