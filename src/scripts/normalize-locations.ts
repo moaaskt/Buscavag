@@ -94,16 +94,23 @@ function analyzeLocationCandidates(db: Database.Database): {
   const candidates: LocationNormalizationCandidate[] = [];
 
   for (const row of rows) {
+    const rawLoc = row.location?.trim() || null;
     const canonical = parseCanonicalLocation(
-      row.location,
+      rawLoc,
       row.platform,
       row.title,
       row.description ?? undefined
     );
 
-    const targetCity = canonical.city || null;
+    const collapsedDistinctCity =
+      Boolean(rawLoc) &&
+      !canonical.isRemote &&
+      (canonical.city === 'São Paulo' || canonical.city === 'Rio de Janeiro') &&
+      !/\b(s[aã]o\s+paulo|rio\s+de\s+janeiro)\b/i.test(rawLoc!);
+
+    const targetCity = collapsedDistinctCity ? null : (canonical.city || null);
     const targetState = canonical.state || null;
-    const targetLocation = canonical.canonicalLocation || row.location || null;
+    const targetLocation = collapsedDistinctCity ? rawLoc : (canonical.canonicalLocation || rawLoc || null);
     const newFingerprint = generateJobFingerprint(row.title, row.company, targetLocation);
 
     if (targetCity) withCity++;

@@ -473,13 +473,19 @@ function findDuplicateGroups(db: Database.Database): {
   const missingFingerprintRows: Array<{ id: string; canonicalFingerprint: string }> = [];
 
   for (const row of rows) {
+    const rawLoc = row.location?.trim() || null;
     const geo = parseCanonicalLocation(
-      row.location,
+      rawLoc,
       row.platform,
       row.title,
       row.description ?? undefined
     );
-    const canonicalLocation = geo.canonicalLocation || row.location || null;
+    const collapsedDistinctCity =
+      Boolean(rawLoc) &&
+      !geo.isRemote &&
+      (geo.city === 'São Paulo' || geo.city === 'Rio de Janeiro') &&
+      !/\b(s[aã]o\s+paulo|rio\s+de\s+janeiro)\b/i.test(rawLoc!);
+    const canonicalLocation = collapsedDistinctCity ? rawLoc : (geo.canonicalLocation || rawLoc || null);
     const canonicalFingerprint = generateJobFingerprint(row.title, row.company, canonicalLocation);
     const storedFp = row.fingerprint?.trim() || null;
 
