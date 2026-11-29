@@ -50,6 +50,14 @@ async function runFilterTests() {
     'Programador de Centro de Usinagem CNC',
     'Ajudante de Torno',
     'TÉCNICO DE MONTAGEM DE SERVIDORES',
+    // Vendas e Comercial com nomenclatura dev (Hard Exclusion)
+    'Business Developer',
+    'business developer',
+    'Desenvolvedor Comercial',
+    'DESENVOLVEDOR DE NOVOS NEGOCIOS',
+    'Desenvolvedor de Negócios',
+    'Desenvolvedora de Vendas',
+    'Seller Dev',
     // RH e Recrutamento
     'Analista de Recrutamento e SeleçãoCandidatar-se',
     'Estágio Recrutamento e SeleçãoCandidatar-se',
