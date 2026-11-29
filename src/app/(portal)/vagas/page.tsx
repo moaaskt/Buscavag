@@ -27,7 +27,8 @@ export default async function VagasPage({ searchParams }: VagasPageProps) {
 
   const q = (rawQ ?? '').trim().slice(0, 120);
   const parsedPage = Number.parseInt(rawPage ?? '1', 10);
-  const page = Number.isFinite(parsedPage) && parsedPage >= 1 ? parsedPage : 1;
+  const MAX_PUBLIC_PAGE = 10_000;
+  const page = Number.isFinite(parsedPage) && parsedPage >= 1 ? Math.min(parsedPage, MAX_PUBLIC_PAGE) : 1;
 
   const repo = new PublicJobRepository();
   const result = repo.searchPublicJobs({ q, page, limit: 24 });

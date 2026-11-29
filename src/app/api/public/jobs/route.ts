@@ -15,6 +15,7 @@ const PublicJobsQuerySchema = z.object({
     .number()
     .int('Página deve ser um número inteiro')
     .min(1, 'Página deve ser maior ou igual a 1')
+    .max(10_000, 'Página máxima permitida é 10000')
     .optional()
     .default(1),
   limit: z.coerce

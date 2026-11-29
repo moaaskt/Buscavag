@@ -96,8 +96,10 @@ export class PublicJobRepository {
   }
 
   public searchPublicJobs(params: PublicJobSearchParams = {}): PublicJobSearchResult {
+    const MAX_PUBLIC_PAGE = 10_000;
     const limit = Math.min(30, Math.max(1, Math.trunc(Number(params.limit) || 24)));
-    const page = Math.max(1, Math.trunc(Number(params.page) || 1));
+    const rawPage = Math.trunc(Number(params.page) || 1);
+    const page = Math.min(MAX_PUBLIC_PAGE, Math.max(1, Number.isFinite(rawPage) ? rawPage : 1));
     const offset = (page - 1) * limit;
     const q = (params.q ?? '').trim().slice(0, 120);
 
@@ -147,21 +149,24 @@ export class PublicJobRepository {
     const totalCount = countRow?.totalCount ?? 0;
     const totalPages = totalCount === 0 ? 0 : Math.ceil(totalCount / limit);
 
-    const rows = db
-      .prepare(
-        `
-        ${cteSql}
-        SELECT
-          id, url, title, company, platform, location, city, state,
-          work_model, required_seniority, salary, category, tech_stack,
-          published_at, created_at
-        FROM eligible
-        WHERE rn = 1
-        ORDER BY published_at DESC, created_at DESC, id ASC
-        LIMIT ? OFFSET ?
-      `
-      )
-      .all(...queryParams, limit, offset) as PublicJobRow[];
+    const rows: PublicJobRow[] =
+      totalCount === 0 || offset >= totalCount
+        ? []
+        : (db
+            .prepare(
+              `
+              ${cteSql}
+              SELECT
+                id, url, title, company, platform, location, city, state,
+                work_model, required_seniority, salary, category, tech_stack,
+                published_at, created_at
+              FROM eligible
+              WHERE rn = 1
+              ORDER BY published_at DESC, created_at DESC, id ASC
+              LIMIT ? OFFSET ?
+            `
+            )
+            .all(...queryParams, limit, offset) as PublicJobRow[]);
 
     const jobs: PublicJobItem[] = rows.map((row) => {
       const safeUrl = getSafeExternalJobUrl(row.url);
