@@ -3,6 +3,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { NextRequest } from 'next/server';
 import Database from 'better-sqlite3';
 import { isTechJob } from './config/jobFilters';
@@ -67,6 +69,7 @@ async function runPhase1PublicPortalTests() {
     );
 
     const { PublicJobRepository } = await import('./db/publicJobRepository');
+    const { PublicJobCard } = await import('./components/portal/PublicJobCard');
     const { GET: getPublicJobs } = await import('./app/api/public/jobs/route');
     const {
       deduplicateDatabase,
@@ -690,6 +693,195 @@ async function runPhase1PublicPortalTests() {
     assert.strictEqual(formatRelativePublishedAtPtBr(null, null), '');
 
     console.log('  ✅ [PASS] Proteções ASVS V4/V5, supressão de sentinelas, paginação com clamp e formatadores aprovados');
+
+    // =========================================================================
+    // TESTE 7: Regressão G-01-1: PublicJobCard sem 404 Interno & Boundaries
+    // =========================================================================
+    console.log('\n--- 7. Regressão G-01-1: PublicJobCard sem 404 Interno & Boundaries de Recuperação ---');
+
+    const baseCardJob = {
+      id: 'job-g011-test-1234',
+      slug: buildPublicJobSlug('Engenheiro C# & <TypeScript> Sênior', 'job-g011-test-1234'),
+      url: 'https://gupy.io/vaga/123',
+      safeUrl: 'https://gupy.io/vaga/123' as string | null,
+      title: 'Engenheiro C# & <TypeScript> Sênior',
+      company: 'Buscavag Tech SA',
+      platform: 'gupy',
+      platformLabel: 'Gupy',
+      location: 'Florianópolis, SC',
+      city: 'Florianópolis',
+      state: 'SC',
+      workModel: 'Remoto',
+      requiredSeniority: 'Sênior',
+      salary: 'R$ 16.000',
+      category: 'backend',
+      techStack: ['TypeScript', 'Node.js', 'SQLite'],
+      publishedAt: new Date().toISOString(),
+      createdAt: new Date().toISOString(),
+      publishedAtLabel: 'Hoje',
+    };
+
+    const htmlValid = renderToStaticMarkup(React.createElement(PublicJobCard, { job: baseCardJob }));
+    const validAnchors = htmlValid.match(/<a\b[^>]*>/gi) ?? [];
+    assert.strictEqual(
+      validAnchors.length,
+      2,
+      'PublicJobCard com URL https válida deve renderizar exatamente 2 elementos <a> (título esticado + Candidatar-se)'
+    );
+    for (const anchorTag of validAnchors) {
+      assert.ok(
+        anchorTag.includes('href="https://gupy.io/vaga/123"'),
+        `Âncora deve apontar para URL externa segura: ${anchorTag}`
+      );
+      assert.ok(anchorTag.includes('target="_blank"'), `Âncora deve abrir em nova aba: ${anchorTag}`);
+      assert.ok(
+        anchorTag.includes('rel="noopener noreferrer"'),
+        `Âncora deve incluir rel="noopener noreferrer": ${anchorTag}`
+      );
+    }
+
+    const h2ValidMatch = htmlValid.match(/<h2\b[^>]*>[\s\S]*?<\/h2>/i);
+    assert.ok(h2ValidMatch, 'PublicJobCard deve renderizar elemento <h2> para o título');
+    assert.ok(
+      h2ValidMatch[0].includes('<a ') && h2ValidMatch[0].includes('href="https://gupy.io/vaga/123"'),
+      'Título <h2> deve conter âncora externa segura em vez de link interno inexistente'
+    );
+    assert.ok(htmlValid.includes('Candidatar-se'), 'PublicJobCard válido deve exibir CTA Candidatar-se');
+    assert.strictEqual(
+      /href=["']\/vagas\//i.test(htmlValid),
+      false,
+      'PublicJobCard na Fase 1 nunca deve emitir href interno /vagas/<slug> não implementado'
+    );
+    assert.strictEqual(
+      /<a\b[^>]*>(?:(?!<\/a>)[\s\S])*<a\b/i.test(htmlValid),
+      false,
+      'PublicJobCard nunca deve aninhar elementos <a>'
+    );
+
+    const unsafeVariants = [
+      { label: 'url vazia / safeUrl null', url: '', safeUrl: null },
+      { label: 'javascript: em url', url: 'javascript:alert(1)', safeUrl: null },
+      { label: 'javascript: em safeUrl', url: 'javascript:alert(1)', safeUrl: 'javascript:alert(1)' },
+    ];
+
+    for (const variant of unsafeVariants) {
+      const htmlUnsafe = renderToStaticMarkup(
+        React.createElement(PublicJobCard, {
+          job: {
+            ...baseCardJob,
+            url: variant.url,
+            safeUrl: variant.safeUrl,
+          },
+        })
+      );
+      assert.strictEqual(
+        /<a\b/i.test(htmlUnsafe),
+        false,
+        `PublicJobCard (${variant.label}) deve emitir zero elementos <a>`
+      );
+      assert.strictEqual(
+        htmlUnsafe.includes('Candidatar-se'),
+        false,
+        `PublicJobCard (${variant.label}) deve omitir Candidatar-se`
+      );
+      const h2UnsafeMatch = htmlUnsafe.match(/<h2\b[^>]*>[\s\S]*?<\/h2>/i);
+      assert.ok(h2UnsafeMatch, `PublicJobCard (${variant.label}) deve preservar elemento <h2>`);
+      assert.ok(
+        h2UnsafeMatch[0].includes('Engenheiro C# &amp; &lt;TypeScript&gt; Sênior'),
+        `PublicJobCard (${variant.label}) deve renderizar título escapado como texto plano dentro de <h2>`
+      );
+      assert.strictEqual(
+        htmlUnsafe.includes('group-hover:text-primary'),
+        false,
+        `PublicJobCard (${variant.label}) não pode incluir hover azul enganoso sem link`
+      );
+      assert.strictEqual(
+        htmlUnsafe.includes('cursor-pointer'),
+        false,
+        `PublicJobCard (${variant.label}) não pode incluir cursor-pointer enganoso sem link`
+      );
+    }
+
+    assert.ok(
+      typeof cteDedupSearch.jobs[0]?.slug === 'string' && cteDedupSearch.jobs[0].slug.length > 0,
+      'PublicJobItem.slug deve permanecer preenchido no DTO para a Fase 3'
+    );
+    assert.strictEqual(
+      cteDedupSearch.jobs[0].slug,
+      buildPublicJobSlug(cteDedupSearch.jobs[0].title, cteDedupSearch.jobs[0].id),
+      'PublicJobItem.slug deve continuar gerado por buildPublicJobSlug()'
+    );
+
+    const cardFilePath = path.resolve(process.cwd(), 'src/components/portal/PublicJobCard.tsx');
+    const notFoundFilePath = path.resolve(process.cwd(), 'src/app/not-found.tsx');
+    const portalErrorFilePath = path.resolve(process.cwd(), 'src/app/(portal)/error.tsx');
+
+    assert.ok(fs.existsSync(notFoundFilePath), 'src/app/not-found.tsx deve existir no disco');
+    assert.ok(fs.existsSync(portalErrorFilePath), 'src/app/(portal)/error.tsx deve existir no disco');
+
+    const cardSource = fs.readFileSync(cardFilePath, 'utf-8');
+    const notFoundSource = fs.readFileSync(notFoundFilePath, 'utf-8');
+    const portalErrorSource = fs.readFileSync(portalErrorFilePath, 'utf-8');
+
+    assert.ok(
+      notFoundSource.includes('href="/vagas"'),
+      'src/app/not-found.tsx deve conter CTA href="/vagas"'
+    );
+    assert.ok(
+      portalErrorSource.includes('href="/vagas"'),
+      'src/app/(portal)/error.tsx deve conter CTA href="/vagas"'
+    );
+    assert.ok(
+      portalErrorSource.trimStart().startsWith("'use client'") ||
+        portalErrorSource.trimStart().startsWith('"use client"'),
+      'src/app/(portal)/error.tsx deve iniciar com diretiva "use client"'
+    );
+    assert.strictEqual(
+      portalErrorSource.includes('error.stack'),
+      false,
+      'src/app/(portal)/error.tsx nunca deve expor error.stack'
+    );
+    assert.strictEqual(
+      portalErrorSource.includes('error.message'),
+      false,
+      'src/app/(portal)/error.tsx nunca deve expor error.message bruto'
+    );
+
+    for (const [label, content] of [
+      ['src/app/not-found.tsx', notFoundSource],
+      ['src/app/(portal)/error.tsx', portalErrorSource],
+    ] as const) {
+      for (const semanticToken of ['bg-card', 'text-foreground', 'text-muted-foreground']) {
+        assert.ok(
+          content.includes(semanticToken),
+          `${label} deve utilizar token semântico "${semanticToken}"`
+        );
+      }
+    }
+
+    const forbiddenPortalTokens = [
+      'AppSidebar',
+      'UpgradeModal',
+      'asChild',
+      'bg-white',
+      'text-black',
+      'zinc-',
+    ];
+    for (const [label, content] of [
+      ['src/components/portal/PublicJobCard.tsx', cardSource],
+      ['src/app/not-found.tsx', notFoundSource],
+      ['src/app/(portal)/error.tsx', portalErrorSource],
+    ] as const) {
+      for (const forbidden of forbiddenPortalTokens) {
+        assert.strictEqual(
+          content.includes(forbidden),
+          false,
+          `${label} não pode conter token proibido "${forbidden}"`
+        );
+      }
+    }
+
+    console.log('  ✅ [PASS] Regressão G-01-1 (SSR PublicJobCard, zero nested <a>, DTO slug Fase 3 e boundaries 404/error) aprovada');
   } finally {
     try {
       dbModule?.db.close();
