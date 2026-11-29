@@ -73,9 +73,19 @@ function parseTechStack(raw: string | null): string[] {
   try {
     const parsed: unknown = JSON.parse(raw);
     if (Array.isArray(parsed)) {
-      return parsed.filter(
-        (item): item is string => typeof item === 'string' && item.trim().length > 0
-      );
+      const seen = new Set<string>();
+      const result: string[] = [];
+      for (const item of parsed) {
+        if (typeof item === 'string') {
+          const trimmed = item.trim();
+          const lower = trimmed.toLowerCase();
+          if (trimmed.length > 0 && !seen.has(lower)) {
+            seen.add(lower);
+            result.push(trimmed);
+          }
+        }
+      }
+      return result;
     }
     return [];
   } catch {
@@ -106,7 +116,9 @@ export class PublicJobRepository {
     const whereClauses: string[] = [
       "(status IS NULL OR status = 'active')",
       'is_tech_software = 1',
-      "LOWER(platform) != 'bebee'",
+      "LOWER(TRIM(platform)) NOT LIKE '%bebee%'",
+      "LOWER(company) NOT LIKE '%bebee%'",
+      "LOWER(url) NOT LIKE '%bebee.com%'",
     ];
     const queryParams: Array<string | number> = [];
 
@@ -114,9 +126,9 @@ export class PublicJobRepository {
       const escapedQ = escapeSqlLikeTerm(q);
       const pattern = `%${escapedQ}%`;
       whereClauses.push(
-        "(title LIKE ? ESCAPE '\\' OR company LIKE ? ESCAPE '\\' OR tech_stack LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\' OR location LIKE ? ESCAPE '\\')"
+        "(title LIKE ? ESCAPE '\\' OR company LIKE ? ESCAPE '\\' OR tech_stack LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\' OR location LIKE ? ESCAPE '\\' OR city LIKE ? ESCAPE '\\' OR state LIKE ? ESCAPE '\\' OR work_model LIKE ? ESCAPE '\\' OR required_seniority LIKE ? ESCAPE '\\')"
       );
-      queryParams.push(pattern, pattern, pattern, pattern, pattern);
+      queryParams.push(pattern, pattern, pattern, pattern, pattern, pattern, pattern, pattern, pattern);
     }
 
     const whereSql = whereClauses.join(' AND ');
