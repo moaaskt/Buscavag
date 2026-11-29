@@ -62,7 +62,7 @@ export function formatPlatformLabel(platform?: string | null): string {
     return 'Portal';
   }
 
-  return cleaned.replace(/\b\w/g, (char) => char.toUpperCase());
+  return cleaned.replace(/(^|\s)\p{L}/gu, (match) => match.toUpperCase());
 }
 
 export function normalizeOptionalJobField(value?: string | null): string | null {
