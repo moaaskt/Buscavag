@@ -1,3 +1,7 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import Database from 'better-sqlite3';
 import {
   cleanText,
   slugifyTitle,
@@ -6,10 +10,7 @@ import {
   generateJobFingerprint,
   getJobFingerprintDetails,
 } from './utils/fingerprint';
-import { JobRepository } from './db/repository';
-import { db, initDatabase } from './db/index';
 import { RawJob, PlatformSource } from './types/job';
-import { deduplicateDatabase } from './scripts/deduplicate-jobs';
 
 async function runPhase92Tests() {
   console.log('--- INICIANDO TESTES DETERMINÍSTICOS DA PHASE 92 (FINGERPRINTING & DEDUPLICAÇÃO MULTI-FONTE) ---');
@@ -25,9 +26,6 @@ async function runPhase92Tests() {
     passed++;
     console.log(`✅ [TEST ${total}] PASSOU: ${testName}`);
   }
-
-  initDatabase();
-  const repo = new JobRepository();
 
   // ====================================================
   // 1. TESTES UNITÁRIOS DE NORMALIZAÇÃO DE SLUGS
@@ -124,118 +122,153 @@ async function runPhase92Tests() {
   assert(details.canonicalString === 'desenvolvedor-react-jr|startup-x|florianopolis-sc', 'canonicalString deve unir tupla com pipe');
 
   // ====================================================
-  // 3. TESTES DE INTEGRAÇÃO COM JOB REPOSITORY & SQLITE
+  // 3 & 4. TESTES DE INTEGRAÇÃO ISOLADOS EM TMPDIR
   // ====================================================
-  const uniqueSuffix = Date.now();
-  const testJobLinkedIn: RawJob = {
-    title: `Engenheiro de Software Cloud ${uniqueSuffix}`,
-    company: `Nuvem Soluções ${uniqueSuffix}`,
-    location: 'Florianópolis - SC',
-    platform: PlatformSource.LINKEDIN,
-    url: `https://linkedin.com/jobs/view/test-${uniqueSuffix}`,
-    description: 'Vaga para atuação em infraestrutura em nuvem AWS, Kubernetes e Terraform.',
-    publishedAt: new Date(),
-  };
+  const realDbPath = path.resolve(process.cwd(), 'buscavag.db');
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'buscavag-phase92-'));
+  const tempDbPath = path.join(tempDir, 'test-phase92.db');
 
-  // 3.1. Antes de inserir, não deve existir
-  assert(
-    !repo.exists(testJobLinkedIn.url, testJobLinkedIn.company, testJobLinkedIn.title, testJobLinkedIn.platform, testJobLinkedIn.location),
-    'repo.exists deve retornar false antes da inserção da vaga'
-  );
+  if (fs.existsSync(realDbPath)) {
+    const realRoDb = new Database(realDbPath, { readonly: true, fileMustExist: true });
+    try {
+      await realRoDb.backup(tempDbPath);
+    } finally {
+      realRoDb.close();
+    }
+  }
 
-  // 3.2. Inserção
-  const inserted = repo.insert(testJobLinkedIn, true, 90, 'Vaga aprovada');
-  assert(typeof inserted.fingerprint === 'string' && inserted.fingerprint.length === 64, 'repo.insert deve persistir e retornar fingerprint SHA-256');
+  process.env.DATABASE_PATH = tempDbPath;
 
-  // 3.3. Busca por fingerprint
-  const foundByFp = repo.findByFingerprint(inserted.fingerprint!);
-  assert(foundByFp !== null, 'repo.findByFingerprint deve localizar o registro recém-inserido');
-  assert(foundByFp?.id === inserted.id, 'findByFingerprint deve retornar a mesma vaga por ID');
-  assert(foundByFp?.fingerprint === inserted.fingerprint, 'findByFingerprint deve ter o fingerprint gravado no SQLite');
+  const { db, initDatabase } = await import('./db/index');
+  const { JobRepository } = await import('./db/repository');
+  const { deduplicateDatabase } = await import('./scripts/deduplicate-jobs');
 
-  // 3.4. DEDUPLICAÇÃO MULTI-FONTE: Mesma vaga vinda do Indeed com URL e plataforma completamente diferentes
-  const testJobIndeed: RawJob = {
-    title: `Engenheiro de Software Cloud ${uniqueSuffix} (Remoto/SC)`,
-    company: `Nuvem Soluções ${uniqueSuffix} Ltda.`,
-    location: 'Florianópolis, SC',
-    platform: PlatformSource.INDEED,
-    url: `https://br.indeed.com/viewjob?jk=diff-url-${uniqueSuffix}`,
-    description: 'Mesma descrição da vaga publicada no Indeed.',
-    publishedAt: new Date(),
-  };
+  try {
+    initDatabase();
+    const repo = new JobRepository();
 
-  const detectedDuplicate = repo.exists(
-    testJobIndeed.url,
-    testJobIndeed.company,
-    testJobIndeed.title,
-    testJobIndeed.platform,
-    testJobIndeed.location
-  );
-  assert(detectedDuplicate === true, 'repo.exists DEVE detectar duplicata cross-source pelo fingerprint, mesmo com URL e plataforma distintas!');
+    const uniqueSuffix = Date.now();
+    const testJobLinkedIn: RawJob = {
+      title: `Engenheiro de Software Cloud ${uniqueSuffix}`,
+      company: `Nuvem Soluções ${uniqueSuffix}`,
+      location: 'Florianópolis - SC',
+      platform: PlatformSource.LINKEDIN,
+      url: `https://linkedin.com/jobs/view/test-${uniqueSuffix}`,
+      description: 'Vaga para atuação em infraestrutura em nuvem AWS, Kubernetes e Terraform.',
+      publishedAt: new Date(),
+    };
 
-  // 3.5. DEDUPLICAÇÃO MULTI-FONTE: Mesma vaga vinda do Recrutae
-  const testJobRecrutae: RawJob = {
-    title: `[Vaga] Engenheiro de Software Cloud ${uniqueSuffix}`,
-    company: `Nuvem Soluções ${uniqueSuffix}`,
-    location: 'Florianópolis / Santa Catarina',
-    platform: PlatformSource.RECRUTEI_EMPREGOS,
-    url: `https://recrutei.com.br/vaga/${uniqueSuffix}`,
-    description: 'Mesma vaga no Recrutei.',
-    publishedAt: new Date(),
-  };
+    // 3.1. Antes de inserir, não deve existir
+    assert(
+      !repo.exists(testJobLinkedIn.url, testJobLinkedIn.company, testJobLinkedIn.title, testJobLinkedIn.platform, testJobLinkedIn.location),
+      'repo.exists deve retornar false antes da inserção da vaga'
+    );
 
-  const detectedDuplicateRecrutae = repo.exists(
-    testJobRecrutae.url,
-    testJobRecrutae.company,
-    testJobRecrutae.title,
-    testJobRecrutae.platform,
-    testJobRecrutae.location
-  );
-  assert(detectedDuplicateRecrutae === true, 'repo.exists DEVE detectar duplicata vinda do Recrutae via fingerprint!');
+    // 3.2. Inserção
+    const inserted = repo.insert(testJobLinkedIn, true, 90, 'Vaga aprovada');
+    assert(typeof inserted.fingerprint === 'string' && inserted.fingerprint.length === 64, 'repo.insert deve persistir e retornar fingerprint SHA-256');
 
-  // Limpeza do teste
-  db.prepare('DELETE FROM jobs WHERE id = ?').run(inserted.id);
+    // 3.3. Busca por fingerprint
+    const foundByFp = repo.findByFingerprint(inserted.fingerprint!);
+    assert(foundByFp !== null, 'repo.findByFingerprint deve localizar o registro recém-inserido');
+    assert(foundByFp?.id === inserted.id, 'findByFingerprint deve retornar a mesma vaga por ID');
+    assert(foundByFp?.fingerprint === inserted.fingerprint, 'findByFingerprint deve ter o fingerprint gravado no SQLite');
 
-  // ====================================================
-  // 4. TESTES DO SCHEMA SQLITE & SCRIPT DE HIGIENIZAÇÃO
-  // ====================================================
-  // 4.1. Verificar se a coluna e o índice existem no SQLite
-  const tableCols = (db.pragma('table_info(jobs)') as Array<{ name: string }>).map((c) => c.name);
-  assert(tableCols.includes('fingerprint'), 'A tabela jobs do SQLite deve conter a coluna fingerprint');
+    // 3.4. DEDUPLICAÇÃO MULTI-FONTE: Mesma vaga vinda do Indeed com URL e plataforma completamente diferentes
+    const testJobIndeed: RawJob = {
+      title: `Engenheiro de Software Cloud ${uniqueSuffix} (Remoto/SC)`,
+      company: `Nuvem Soluções ${uniqueSuffix} Ltda.`,
+      location: 'Florianópolis, SC',
+      platform: PlatformSource.INDEED,
+      url: `https://br.indeed.com/viewjob?jk=diff-url-${uniqueSuffix}`,
+      description: 'Mesma descrição da vaga publicada no Indeed.',
+      publishedAt: new Date(),
+    };
 
-  const indexList = (db.pragma('index_list(jobs)') as Array<{ name: string }>).map((idx) => idx.name);
-  assert(indexList.includes('idx_jobs_fingerprint'), 'A tabela jobs do SQLite deve conter o índice idx_jobs_fingerprint');
+    const detectedDuplicate = repo.exists(
+      testJobIndeed.url,
+      testJobIndeed.company,
+      testJobIndeed.title,
+      testJobIndeed.platform,
+      testJobIndeed.location
+    );
+    assert(detectedDuplicate === true, 'repo.exists DEVE detectar duplicata cross-source pelo fingerprint, mesmo com URL e plataforma distintas!');
 
-  // 4.2. Executar script de deduplicação e validar integridade do acervo
-  const deduplicateReport = await deduplicateDatabase();
-  assert(typeof deduplicateReport.totalExamined === 'number', 'deduplicateDatabase deve retornar totalExamined');
-  assert(typeof deduplicateReport.uniqueJobsRemaining === 'number', 'deduplicateDatabase deve retornar uniqueJobsRemaining');
-  assert(deduplicateReport.duplicateGroupsFound === 0, 'Após a migração, não deve haver nenhum grupo de duplicatas remanescente');
+    // 3.5. DEDUPLICAÇÃO MULTI-FONTE: Mesma vaga vinda do Recrutae
+    const testJobRecrutae: RawJob = {
+      title: `[Vaga] Engenheiro de Software Cloud ${uniqueSuffix}`,
+      company: `Nuvem Soluções ${uniqueSuffix}`,
+      location: 'Florianópolis / Santa Catarina',
+      platform: PlatformSource.RECRUTEI_EMPREGOS,
+      url: `https://recrutei.com.br/vaga/${uniqueSuffix}`,
+      description: 'Mesma vaga no Recrutei.',
+      publishedAt: new Date(),
+    };
 
-  // 4.3. Consulta direta no banco garantindo unicidade total
-  const remainingDuplicateGroups = db
-    .prepare(`
-      SELECT fingerprint, COUNT(*) as count 
-      FROM jobs 
-      WHERE fingerprint IS NOT NULL AND fingerprint != ''
-      GROUP BY fingerprint 
-      HAVING count > 1
-    `)
-    .all();
-  assert(remainingDuplicateGroups.length === 0, 'O banco SQLite deve possuir rigorosamente 0 duplicatas de fingerprint');
+    const detectedDuplicateRecrutae = repo.exists(
+      testJobRecrutae.url,
+      testJobRecrutae.company,
+      testJobRecrutae.title,
+      testJobRecrutae.platform,
+      testJobRecrutae.location
+    );
+    assert(detectedDuplicateRecrutae === true, 'repo.exists DEVE detectar duplicata vinda do Recrutae via fingerprint!');
 
-  const jobsMissingFp = db
-    .prepare("SELECT COUNT(*) as count FROM jobs WHERE fingerprint IS NULL OR fingerprint = ''")
-    .get() as { count: number };
-  assert(jobsMissingFp.count === 0, 'O banco SQLite deve possuir 0 vagas com fingerprint nulo ou vazio');
+    // Limpeza do teste
+    db.prepare('DELETE FROM jobs WHERE id = ?').run(inserted.id);
 
-  console.log(`\n======================================================`);
-  console.log(`  RESULTADO DA SUÍTE DA PHASE 92:`);
-  console.log(`  Total de testes executados: ${total}`);
-  console.log(`  Testes aprovados: ${passed}`);
-  console.log(`  Testes reprovados: ${total - passed}`);
-  console.log(`  Status: 100% CONCLUÍDO E APROVADO ✓`);
-  console.log(`======================================================\n`);
+    // ====================================================
+    // 4. TESTES DO SCHEMA SQLITE & SCRIPT DE HIGIENIZAÇÃO
+    // ====================================================
+    // 4.1. Verificar se a coluna e o índice existem no SQLite
+    const tableCols = (db.pragma('table_info(jobs)') as Array<{ name: string }>).map((c) => c.name);
+    assert(tableCols.includes('fingerprint'), 'A tabela jobs do SQLite deve conter a coluna fingerprint');
+
+    const indexList = (db.pragma('index_list(jobs)') as Array<{ name: string }>).map((idx) => idx.name);
+    assert(indexList.includes('idx_jobs_fingerprint'), 'A tabela jobs do SQLite deve conter o índice idx_jobs_fingerprint');
+
+    // 4.2. Executar script de deduplicação em dry-run e apply na réplica temporária
+    const dryReport = await deduplicateDatabase();
+    assert(typeof dryReport.totalExamined === 'number', 'deduplicateDatabase (dry-run) deve retornar totalExamined');
+    assert(dryReport.mode === 'dry-run', 'deduplicateDatabase padrão deve ser dry-run');
+
+    const deduplicateReport = await deduplicateDatabase({ apply: true, confirmReviewed: true });
+    assert(typeof deduplicateReport.totalExamined === 'number', 'deduplicateDatabase (apply) deve retornar totalExamined');
+    assert(typeof deduplicateReport.uniqueJobsRemaining === 'number', 'deduplicateDatabase deve retornar uniqueJobsRemaining');
+    assert(deduplicateReport.mode === 'apply', 'deduplicateDatabase com apply deve estar em mode apply');
+
+    // 4.3. Consulta direta no banco temporário garantindo unicidade total
+    const remainingDuplicateGroups = db
+      .prepare(`
+        SELECT fingerprint, COUNT(*) as count 
+        FROM jobs 
+        WHERE fingerprint IS NOT NULL AND fingerprint != ''
+        GROUP BY fingerprint 
+        HAVING count > 1
+      `)
+      .all();
+    assert(remainingDuplicateGroups.length === 0, 'O banco SQLite deve possuir rigorosamente 0 duplicatas de fingerprint');
+
+    const jobsMissingFp = db
+      .prepare("SELECT COUNT(*) as count FROM jobs WHERE fingerprint IS NULL OR fingerprint = ''")
+      .get() as { count: number };
+    assert(jobsMissingFp.count === 0, 'O banco SQLite deve possuir 0 vagas com fingerprint nulo ou vazio');
+
+    console.log(`\n======================================================`);
+    console.log(`  RESULTADO DA SUÍTE DA PHASE 92:`);
+    console.log(`  Total de testes executados: ${total}`);
+    console.log(`  Testes aprovados: ${passed}`);
+    console.log(`  Testes reprovados: ${total - passed}`);
+    console.log(`  Status: 100% CONCLUÍDO E APROVADO ✓`);
+    console.log(`======================================================\n`);
+  } finally {
+    try {
+      db.close();
+    } catch {}
+    if (fs.existsSync(tempDir)) {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  }
 }
 
 runPhase92Tests().catch((err) => {
