@@ -680,18 +680,30 @@ export async function deduplicateDatabase(
       ? rwDb.prepare('SELECT user_id, status, created_at FROM user_saved_jobs WHERE job_id = ?')
       : null;
     const insertSavedStmt = hasSavedTable
-      ? rwDb.prepare(
-          'INSERT OR IGNORE INTO user_saved_jobs (user_id, job_id, status, created_at) VALUES (?, ?, ?, ?)'
-        )
+      ? rwDb.prepare(`
+          INSERT INTO user_saved_jobs (user_id, job_id, status, created_at)
+          VALUES (?, ?, ?, ?)
+          ON CONFLICT(user_id, job_id) DO UPDATE SET
+            status = CASE
+              WHEN (CASE excluded.status WHEN 'offer' THEN 5 WHEN 'interview' THEN 4 WHEN 'interviewing' THEN 4 WHEN 'applied' THEN 3 WHEN 'saved' THEN 2 WHEN 'pending' THEN 1 ELSE 0 END)
+                 > (CASE user_saved_jobs.status WHEN 'offer' THEN 5 WHEN 'interview' THEN 4 WHEN 'interviewing' THEN 4 WHEN 'applied' THEN 3 WHEN 'saved' THEN 2 WHEN 'pending' THEN 1 ELSE 0 END)
+              THEN excluded.status
+              ELSE user_saved_jobs.status
+            END,
+            created_at = MIN(user_saved_jobs.created_at, excluded.created_at)
+        `)
       : null;
 
     const selectHiddenStmt = hasHiddenTable
       ? rwDb.prepare('SELECT user_id, created_at FROM user_hidden_jobs WHERE job_id = ?')
       : null;
     const insertHiddenStmt = hasHiddenTable
-      ? rwDb.prepare(
-          'INSERT OR IGNORE INTO user_hidden_jobs (user_id, job_id, created_at) VALUES (?, ?, ?)'
-        )
+      ? rwDb.prepare(`
+          INSERT INTO user_hidden_jobs (user_id, job_id, created_at)
+          VALUES (?, ?, ?)
+          ON CONFLICT(user_id, job_id) DO UPDATE SET
+            created_at = MIN(user_hidden_jobs.created_at, excluded.created_at)
+        `)
       : null;
 
     const deleteJobStmt = rwDb.prepare('DELETE FROM jobs WHERE id = ?');
