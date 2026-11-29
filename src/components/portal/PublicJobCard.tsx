@@ -1,5 +1,4 @@
 import React from 'react';
-import Link from 'next/link';
 import { Building2, Clock, ExternalLink, MapPin } from 'lucide-react';
 import type { PublicJobItem } from '@/db/publicJobRepository';
 import { Badge } from '@/components/ui/badge';
@@ -17,7 +16,7 @@ interface PublicJobCardProps {
 }
 
 export function PublicJobCard({ job }: PublicJobCardProps) {
-  const safeExternalUrl = job.safeUrl ?? getSafeExternalJobUrl(job.url);
+  const safeExternalUrl = getSafeExternalJobUrl(job.safeUrl ?? job.url);
   const platformLabel = job.platformLabel || formatPlatformLabel(job.platform);
   const publishedAtLabel =
     job.publishedAtLabel || formatRelativePublishedAtPtBr(job.publishedAt, job.createdAt);
@@ -30,17 +29,33 @@ export function PublicJobCard({ job }: PublicJobCardProps) {
   const hasBadges = Boolean(workModel || requiredSeniority || salary || techTags.length > 0);
 
   return (
-    <article className="group relative rounded-xl border border-border/80 bg-card p-4 sm:p-5 shadow-xs transition-colors hover:border-border hover:bg-muted/30">
+    <article
+      className={cn(
+        'relative rounded-xl border border-border/80 bg-card p-4 sm:p-5 shadow-xs transition-colors',
+        safeExternalUrl && 'group hover:border-border hover:bg-muted/30'
+      )}
+    >
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0 flex-1 space-y-2.5">
-          <h2 className="text-base font-semibold tracking-tight text-foreground group-hover:text-primary transition-colors leading-snug">
-            <Link
-              href={`/vagas/${job.slug}`}
-              prefetch={false}
-              className="after:absolute after:inset-0 rounded-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-            >
-              {job.title}
-            </Link>
+          <h2
+            className={cn(
+              'text-base font-semibold tracking-tight text-foreground leading-snug',
+              safeExternalUrl && 'group-hover:text-primary transition-colors'
+            )}
+          >
+            {safeExternalUrl ? (
+              <a
+                href={safeExternalUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="after:absolute after:inset-0 rounded-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              >
+                {job.title}
+                <span className="sr-only"> (abre em nova aba em {platformLabel})</span>
+              </a>
+            ) : (
+              job.title
+            )}
           </h2>
 
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
