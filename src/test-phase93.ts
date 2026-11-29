@@ -1,13 +1,14 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import Database from 'better-sqlite3';
 import {
   cleanGeoText,
   extractStateUF,
   parseCanonicalLocation,
   BRAZILIAN_UFS,
 } from './utils/geoParser';
-import { JobRepository } from './db/repository';
-import { db, initDatabase } from './db/index';
 import { RawJob, PlatformSource } from './types/job';
-import { normalizeDatabaseLocations } from './scripts/normalize-locations';
 
 async function runPhase93Tests() {
   console.log('--- INICIANDO TESTES DETERMINÍSTICOS DA PHASE 93 (NORMALIZADOR GEOGRÁFICO CANÔNICO & PARSER ESTRITO DE UF) ---');
@@ -23,9 +24,6 @@ async function runPhase93Tests() {
     passed++;
     console.log(`✅ [TEST ${total}] PASSOU: ${testName}`);
   }
-
-  initDatabase();
-  const repo = new JobRepository();
 
   // ====================================================
   // 1. TESTES UNITÁRIOS DE UFS E BLOQUEIO DE FALSOS POSITIVOS
@@ -161,95 +159,119 @@ async function runPhase93Tests() {
   }
 
   // ====================================================
-  // 6. VALIDAÇÃO DE SCHEMA E ÍNDICES NO BANCO SQLITE
+  // 6 & 7 & 8 & 9. TESTES DE INTEGRAÇÃO ISOLADOS EM TMPDIR
   // ====================================================
+  const realDbPath = path.resolve(process.cwd(), 'buscavag.db');
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'buscavag-phase93-'));
+  const tempDbPath = path.join(tempDir, 'test-phase93.db');
 
-  const jobCols = (db.pragma('table_info(jobs)') as Array<{ name: string }>).map((c) => c.name);
-  assert(jobCols.includes('city'), "Tabela 'jobs' deve conter a coluna 'city'");
-  assert(jobCols.includes('state'), "Tabela 'jobs' deve conter a coluna 'state'");
-
-  const jobIndexes = (db.pragma('index_list(jobs)') as Array<{ name: string }>).map((idx) => idx.name);
-  assert(jobIndexes.includes('idx_jobs_city'), "Tabela 'jobs' deve possuir o índice 'idx_jobs_city'");
-  assert(jobIndexes.includes('idx_jobs_state'), "Tabela 'jobs' deve possuir o índice 'idx_jobs_state'");
-
-  // ====================================================
-  // 7. INGESTÃO NO REPOSITÓRIO & PERSISTÊNCIA CANÔNICA
-  // ====================================================
-
-  const testJob1: RawJob = {
-    title: 'Desenvolvedor Full Stack React/Node Teste Phase 93',
-    company: 'TechFloripa Inovação',
-    platform: PlatformSource.VAGAS_FLORIPA,
-    url: 'https://vagasfloripa.com.br/vaga-teste-phase93-1',
-    description: 'Vaga presencial no centro tecnológico de Florianópolis com stack moderna.',
-    publishedAt: new Date(),
-    location: 'Florianópolis - SC',
-  };
-
-  const inserted1 = repo.insert(testJob1, true, 88);
-  assert(inserted1.city === 'Florianópolis', 'repo.insert deve persistir city normalizada como Florianópolis');
-  assert(inserted1.state === 'SC', 'repo.insert deve persistir state normalizado como SC');
-  assert(inserted1.location === 'Florianópolis, SC', 'repo.insert deve persistir location canônico');
-
-  const testJob2: RawJob = {
-    title: 'Engenheiro Backend Go Teste Phase 93',
-    company: 'Empresa São José Tecnologia',
-    platform: PlatformSource.SAO_JOSE,
-    url: 'https://saojose.sc.gov.br/vaga-teste-phase93-2',
-    description: 'Oportunidade para atuar em São José na Grande Florianópolis.',
-    publishedAt: new Date(),
-    location: 'São José',
-  };
-
-  const inserted2 = repo.insert(testJob2, true, 92);
-  assert(inserted2.city === 'São José', 'repo.insert deve desambiguar São José para SC');
-  assert(inserted2.state === 'SC', 'repo.insert deve persistir state SC para São José catarinense');
-
-  // ====================================================
-  // 8. FILTROS ESTRUTURADOS NO REPOSITÓRIO (CITY / STATE / LOCATION)
-  // ====================================================
-
-  // Busca estrita por city
-  const jobsFloripa = repo.getAllJobs({ city: 'Florianópolis' });
-  assert(
-    jobsFloripa.some((j) => j.id === inserted1.id),
-    'getAllJobs com city: Florianópolis deve retornar a vaga criada'
-  );
-
-  // Busca estrita por state
-  const jobsSC = repo.getAllJobs({ state: 'SC' });
-  assert(
-    jobsSC.some((j) => j.id === inserted1.id) && jobsSC.some((j) => j.id === inserted2.id),
-    'getAllJobs com state: SC deve retornar as vagas criadas'
-  );
-
-  // Busca canônica via location 'sao_jose'
-  const jobsSaoJose = repo.getAllJobs({ location: 'sao_jose' });
-  assert(
-    jobsSaoJose.some((j) => j.id === inserted2.id),
-    'getAllJobs com location: sao_jose deve retornar a vaga de São José'
-  );
-
-  // Limpeza das vagas de teste
-  repo.deleteJobs([inserted1.id, inserted2.id]);
-
-  // ====================================================
-  // 9. EXECUÇÃO DO SCRIPT DE NORMALIZAÇÃO RETROATIVA
-  // ====================================================
-
-  const normStats = await normalizeDatabaseLocations();
-  assert(normStats.totalAnalyzed > 0, 'normalizeDatabaseLocations deve analisar as vagas do banco');
-  console.log(`Auditoria do banco: ${normStats.totalAnalyzed} vagas analisadas, ${normStats.withCity} com cidade, ${normStats.withState} com UF, ${normStats.remoteCount} remotas.`);
-
-  // Validação de integridade: após a migração, não deve haver vagas ativas sem cidade/estado que não sejam remotas
-  const sampleJobs = repo.getAllJobs();
-  for (const job of sampleJobs.slice(0, 30)) {
-    if (job.city) {
-      assert(job.state !== undefined, `Vaga com cidade '${job.city}' deve possuir UF preenchida`);
+  if (fs.existsSync(realDbPath)) {
+    const realRoDb = new Database(realDbPath, { readonly: true, fileMustExist: true });
+    try {
+      await realRoDb.backup(tempDbPath);
+    } finally {
+      realRoDb.close();
     }
   }
 
-  console.log(`\n🎉 TODOS OS ${passed}/${total} TESTES DA PHASE 93 FORAM CONCLUÍDOS COM 100% DE SUCESSO!`);
+  process.env.DATABASE_PATH = tempDbPath;
+
+  const { db, initDatabase } = await import('./db/index');
+  const { JobRepository } = await import('./db/repository');
+  const { normalizeDatabaseLocations } = await import('./scripts/normalize-locations');
+
+  try {
+    initDatabase();
+    const repo = new JobRepository();
+
+    // 6. VALIDAÇÃO DE SCHEMA E ÍNDICES NO BANCO SQLITE
+    const jobCols = (db.pragma('table_info(jobs)') as Array<{ name: string }>).map((c) => c.name);
+    assert(jobCols.includes('city'), "Tabela 'jobs' deve conter a coluna 'city'");
+    assert(jobCols.includes('state'), "Tabela 'jobs' deve conter a coluna 'state'");
+
+    const jobIndexes = (db.pragma('index_list(jobs)') as Array<{ name: string }>).map((idx) => idx.name);
+    assert(jobIndexes.includes('idx_jobs_city'), "Tabela 'jobs' deve possuir o índice 'idx_jobs_city'");
+    assert(jobIndexes.includes('idx_jobs_state'), "Tabela 'jobs' deve possuir o índice 'idx_jobs_state'");
+
+    // 7. INGESTÃO NO REPOSITÓRIO & PERSISTÊNCIA CANÔNICA
+    const uniqueSuffix = Date.now();
+    const testJob1: RawJob = {
+      title: 'Desenvolvedor Full Stack React/Node Teste Phase 93',
+      company: 'TechFloripa Inovação',
+      platform: PlatformSource.VAGAS_FLORIPA,
+      url: `https://vagasfloripa.com.br/vaga-teste-phase93-1-${uniqueSuffix}`,
+      description: 'Vaga presencial no centro tecnológico de Florianópolis com stack moderna.',
+      publishedAt: new Date(),
+      location: 'Florianópolis - SC',
+    };
+
+    const inserted1 = repo.insert(testJob1, true, 88);
+    assert(inserted1.city === 'Florianópolis', 'repo.insert deve persistir city normalizada como Florianópolis');
+    assert(inserted1.state === 'SC', 'repo.insert deve persistir state normalizado como SC');
+    assert(inserted1.location === 'Florianópolis, SC', 'repo.insert deve persistir location canônico');
+
+    const testJob2: RawJob = {
+      title: 'Engenheiro Backend Go Teste Phase 93',
+      company: 'Empresa São José Tecnologia',
+      platform: PlatformSource.SAO_JOSE,
+      url: `https://saojose.sc.gov.br/vaga-teste-phase93-2-${uniqueSuffix}`,
+      description: 'Oportunidade para atuar em São José na Grande Florianópolis.',
+      publishedAt: new Date(),
+      location: 'São José',
+    };
+
+    const inserted2 = repo.insert(testJob2, true, 92);
+    assert(inserted2.city === 'São José', 'repo.insert deve desambiguar São José para SC');
+    assert(inserted2.state === 'SC', 'repo.insert deve persistir state SC para São José catarinense');
+
+    // 8. FILTROS ESTRUTURADOS NO REPOSITÓRIO (CITY / STATE / LOCATION)
+    const jobsFloripa = repo.getAllJobs({ city: 'Florianópolis' });
+    assert(
+      jobsFloripa.some((j) => j.id === inserted1.id),
+      'getAllJobs com city: Florianópolis deve retornar a vaga criada'
+    );
+
+    const jobsSC = repo.getAllJobs({ state: 'SC' });
+    assert(
+      jobsSC.some((j) => j.id === inserted1.id) && jobsSC.some((j) => j.id === inserted2.id),
+      'getAllJobs com state: SC deve retornar as vagas criadas'
+    );
+
+    const jobsSaoJose = repo.getAllJobs({ location: 'sao_jose' });
+    assert(
+      jobsSaoJose.some((j) => j.id === inserted2.id),
+      'getAllJobs com location: sao_jose deve retornar a vaga de São José'
+    );
+
+    // Limpeza das vagas de teste
+    repo.deleteJobs([inserted1.id, inserted2.id]);
+
+    // 9. EXECUÇÃO DO SCRIPT DE NORMALIZAÇÃO RETROATIVA
+    const dryStats = await normalizeDatabaseLocations();
+    assert(dryStats.totalAnalyzed > 0, 'normalizeDatabaseLocations (dryRun) deve analisar as vagas do banco');
+    assert(dryStats.mode === 'dry-run', 'normalizeDatabaseLocations padrão deve ser dry-run');
+
+    const normStats = await normalizeDatabaseLocations({ apply: true, confirmReviewed: true });
+    assert(normStats.totalAnalyzed > 0, 'normalizeDatabaseLocations (apply) deve analisar as vagas do banco');
+    assert(normStats.mode === 'apply', 'normalizeDatabaseLocations deve confirmar mode apply');
+
+    // Validação de integridade: após a migração, não deve haver vagas ativas sem cidade/estado que não sejam remotas
+    const sampleJobs = repo.getAllJobs();
+    for (const job of sampleJobs.slice(0, 30)) {
+      if (job.city) {
+        assert(job.state !== undefined, `Vaga com cidade '${job.city}' deve possuir UF preenchida`);
+      }
+    }
+
+    console.log(`\n🎉 TODOS OS ${passed}/${total} TESTES DA PHASE 93 FORAM CONCLUÍDOS COM 100% DE SUCESSO!`);
+  } finally {
+    try {
+      db.close();
+    } catch {}
+    if (fs.existsSync(tempDir)) {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  }
 }
 
 runPhase93Tests().catch((err) => {

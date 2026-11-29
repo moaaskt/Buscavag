@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils';
 
 export default function NotFound() {
   return (
-    <div className="min-h-screen flex flex-col bg-background text-foreground antialiased overflow-x-hidden">
+    <div className="min-h-screen flex flex-col bg-background text-foreground antialiased overflow-x-clip">
       <PublicHeader />
 
       <main className="flex-1 w-full flex items-center justify-center px-4 sm:px-6 py-12 sm:py-16">

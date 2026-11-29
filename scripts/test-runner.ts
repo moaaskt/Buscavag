@@ -88,6 +88,18 @@ const TEST_SUITES: TestSuite[] = [
     file: 'src/test-phase1-public-portal.ts',
     description: 'API pública /api/public/jobs, deduplicação CTE, cópia isolada, backup/hash e segurança V4/V5',
   },
+  {
+    id: 'phase92',
+    name: 'Fingerprinting & Deduplication',
+    file: 'src/test-phase92.ts',
+    description: 'Fingerprint SHA-256 multi-fonte, invariância de ruídos e isolamento SQLite',
+  },
+  {
+    id: 'phase93',
+    name: 'Canonical Geo Normalizer',
+    file: 'src/test-phase93.ts',
+    description: 'Normalização geográfica canônica, UF estrito e isolamento SQLite',
+  },
 ];
 
 function sha256File(filePath: string): string {

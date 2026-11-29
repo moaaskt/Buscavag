@@ -15,6 +15,7 @@ export const db = new Database(dbPath, { timeout: 10000 });
 try {
   db.pragma('journal_mode = WAL');
   db.pragma('busy_timeout = 10000');
+  db.pragma('foreign_keys = ON');
 } catch (err) {
   console.warn('[DB Pragma] Aviso ao configurar pragmas:', (err as Error).message);
 }
@@ -401,8 +402,6 @@ export function initDatabase() {
       CREATE INDEX IF NOT EXISTS idx_jobs_notified ON jobs(notified);
       CREATE INDEX IF NOT EXISTS idx_jobs_app_status ON jobs(application_status);
       CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status);
-      CREATE INDEX IF NOT EXISTS idx_jobs_city ON jobs(city);
-      CREATE INDEX IF NOT EXISTS idx_jobs_state ON jobs(state);
       CREATE INDEX IF NOT EXISTS idx_jobs_public_catalog ON jobs(status, is_tech_software, published_at DESC, created_at DESC);
       CREATE INDEX IF NOT EXISTS idx_logs_run_id ON scraper_logs(run_id);
       CREATE INDEX IF NOT EXISTS idx_logs_level ON scraper_logs(level);

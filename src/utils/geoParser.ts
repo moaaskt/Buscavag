@@ -104,7 +104,6 @@ const SC_CITIES_DICT: Record<string, CityInfo> = {
 // Dicionário canônico de capitais e principais polos nacionais
 const NATIONAL_HUBS_DICT: Record<string, CityInfo> = {
   'sao paulo': { canonicalName: 'São Paulo', state: 'SP' },
-  'sp': { canonicalName: 'São Paulo', state: 'SP' }, // quando usado como polo primário
   'campinas': { canonicalName: 'Campinas', state: 'SP' },
   'santos': { canonicalName: 'Santos', state: 'SP' },
   'sao bernardo do campo': { canonicalName: 'São Bernardo do Campo', state: 'SP' },
@@ -127,7 +126,6 @@ const NATIONAL_HUBS_DICT: Record<string, CityInfo> = {
   'bh': { canonicalName: 'Belo Horizonte', state: 'MG' },
   'uberlandia': { canonicalName: 'Uberlândia', state: 'MG' },
   'rio de janeiro': { canonicalName: 'Rio de Janeiro', state: 'RJ' },
-  'rj': { canonicalName: 'Rio de Janeiro', state: 'RJ' },
   'niteroi': { canonicalName: 'Niterói', state: 'RJ' },
   'brasilia': { canonicalName: 'Brasília', state: 'DF' },
   'recife': { canonicalName: 'Recife', state: 'PE' },

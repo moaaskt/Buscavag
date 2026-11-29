@@ -154,9 +154,6 @@ function analyzeSanitization(db: Database.Database): {
       }
     } else {
       keptCount++;
-      if (Number(job.is_tech_software ?? 0) !== 1) {
-        techIdsNeedingFlagUpdate.push(job.id);
-      }
 
       const matchedTerms = findMatchedBorderlineTerms(job.title);
       const sample: PreservedDevJobSample = {
@@ -241,20 +238,14 @@ export async function sanitizeDatabase(
       : "UPDATE jobs SET is_tech_software = 0, status = 'archived' WHERE id = ?";
 
     const updateNonDevStmt = rwDb.prepare(updateNonDevSql);
-    const updateDevStmt = rwDb.prepare('UPDATE jobs SET is_tech_software = 1 WHERE id = ?');
 
     let archivedCount = 0;
-    let reactivatedTechFlagCount = 0;
+    const reactivatedTechFlagCount = 0;
 
     const tx = rwDb.transaction(() => {
       for (const candidate of analysis.candidates) {
         const res = updateNonDevStmt.run(candidate.id);
         archivedCount += res.changes;
-      }
-
-      for (const techId of analysis.techIdsNeedingFlagUpdate) {
-        const res = updateDevStmt.run(techId);
-        reactivatedTechFlagCount += res.changes;
       }
     });
 

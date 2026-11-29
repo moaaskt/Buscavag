@@ -1,8 +1,9 @@
 import * as React from 'react'
-
+import { mergeProps } from '@base-ui/react/merge-props'
+import { useRender } from '@base-ui/react/use-render'
 import { ChevronLeftIcon, ChevronRightIcon, MoreHorizontalIcon } from 'lucide-react'
 
-import { Button } from '@/components/ui/button'
+import { buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
 function Pagination({ className, ...props }: React.ComponentProps<'nav'>) {
@@ -27,32 +28,31 @@ function PaginationItem({ ...props }: React.ComponentProps<'li'>) {
 
 type PaginationLinkProps = {
   isActive?: boolean
-} & Pick<React.ComponentProps<typeof Button>, 'size' | 'render'> &
-  React.ComponentProps<'a'>
+  size?: 'default' | 'sm' | 'lg' | 'icon'
+} & useRender.ComponentProps<'a'>
 
 function PaginationLink({ className, isActive, size = 'icon', render, ...props }: PaginationLinkProps) {
-  const linkA11yProps = {
-    'aria-current': isActive ? ('page' as const) : undefined,
-    'data-slot': 'pagination-link',
-    'data-active': isActive,
-  }
-
-  const resolvedRender = React.isValidElement(render)
-    ? React.cloneElement(render as React.ReactElement<Record<string, unknown>>, {
-        ...props,
-        ...linkA11yProps,
-      })
-    : render ?? <a {...linkA11yProps} {...props} />
-
-  return (
-    <Button
-      variant={isActive ? 'outline' : 'ghost'}
-      size={size}
-      className={cn(className)}
-      nativeButton={false}
-      render={resolvedRender}
-    />
-  )
+  return useRender({
+    defaultTagName: 'a',
+    props: mergeProps<'a'>(
+      {
+        'aria-current': isActive ? ('page' as const) : undefined,
+        className: cn(
+          buttonVariants({
+            variant: isActive ? 'outline' : 'ghost',
+            size,
+          }),
+          className
+        ),
+      },
+      props
+    ),
+    render,
+    state: {
+      slot: 'pagination-link',
+      active: isActive ? '' : undefined,
+    },
+  })
 }
 
 function PaginationPrevious({

@@ -33,10 +33,10 @@ export const HARD_EXCLUSION_PATTERNS: Array<{ pattern: RegExp; name: string }> =
     pattern: /\b(montagem\s+de\s+servidores|ajudante\s+de\s+torno|montador[a]?\s+de\s+pain[eé]is|eletricista\s+predial|esmerilhador|inspetor[a]?\s+da\s+qualidade|t[eé]cnico\s+de\s+inspe[cç][aã]o|t[eé]cnico\s+de\s+backup\s+operacional)\b/i,
     name: 'Hard Exclusion (Montagem Física / Fabril / Operacional)',
   },
-  // 3. Funções comerciais / vendas com nomenclatura "Desenvolvedor de Vendas / Negócios" ou "Seller Dev"
+  // 3. Funções comerciais / vendas com nomenclatura "Desenvolvedor de Vendas / Negócios / Comercial", "Business Developer" ou "Seller Dev"
   {
-    pattern: /\b(desenvolvedor[a]?\s+de\s+(vendas|neg[oó]cios)|seller\s+dev)\b/i,
-    name: 'Hard Exclusion (Vendas / Comercial — Seller Dev)',
+    pattern: /\b(desenvolvedor[a]?\s+(?:comercial|de\s+(?:novos\s+)?neg[oó]cios?|de\s+vendas?|de\s+contas|de\s+mercado|de\s+parcerias)|business\s+developer|seller\s+dev)\b/i,
+    name: 'Hard Exclusion (Vendas / Comercial — Seller Dev & Business Dev)',
   },
 ];
 

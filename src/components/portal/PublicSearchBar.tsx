@@ -14,7 +14,7 @@ export interface PublicSearchBarProps {
 export function PublicSearchBar({ initialQuery }: PublicSearchBarProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const urlQuery = (searchParams.get('q') ?? '').trim();
+  const urlQuery = (searchParams.get('q') ?? '').trim().slice(0, 120);
 
   const [query, setQuery] = useState(initialQuery ?? '');
   const [isPending, startTransition] = useTransition();
