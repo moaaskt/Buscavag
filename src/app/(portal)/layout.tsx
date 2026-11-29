@@ -8,7 +8,7 @@ export default function PortalLayout({
   children: React.ReactNode;
 }) {
   return (
-    <div className="min-h-screen flex flex-col bg-background text-foreground antialiased overflow-x-hidden">
+    <div className="min-h-screen flex flex-col bg-background text-foreground antialiased overflow-x-clip">
       <PublicHeader />
       <main className="flex-1 w-full">{children}</main>
       <PublicFooter />
