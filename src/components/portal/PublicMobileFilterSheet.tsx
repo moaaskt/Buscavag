@@ -52,6 +52,8 @@ export function PublicMobileFilterSheet({
   const handleOpenChange = (nextOpen: boolean) => {
     if (nextOpen) {
       setDraftFilters(filters);
+    } else {
+      setDraftFilters(filters);
     }
     setOpen(nextOpen);
   };
@@ -68,13 +70,13 @@ export function PublicMobileFilterSheet({
       page: 1,
     });
     setDraftFilters(cleared);
-    setOpen(false);
-    commitFilters(cleared);
   };
 
   const handleApply = () => {
     setOpen(false);
-    commitFilters(draftFilters);
+    startTransition(() => {
+      router.push(buildVagasHref({ ...draftFilters, page: 1 }), { scroll: false });
+    });
   };
 
   const toggleQuickRemote = () => {
@@ -94,12 +96,6 @@ export function PublicMobileFilterSheet({
       : [...filters.senioridade, slug];
     commitFilters(
       mergePublicJobFiltersResetPage(filters, { senioridade: nextSenioridade })
-    );
-  };
-
-  const toggleQuickSalary = () => {
-    commitFilters(
-      mergePublicJobFiltersResetPage(filters, { salario: !filters.salario })
     );
   };
 
@@ -132,12 +128,6 @@ export function PublicMobileFilterSheet({
       label: 'Júnior',
       isActive: filters.senioridade.includes('junior'),
       onClick: () => toggleQuickSeniority('junior'),
-    },
-    {
-      key: 'salario',
-      label: 'Com salário',
-      isActive: filters.salario,
-      onClick: toggleQuickSalary,
     },
   ];
 
@@ -177,7 +167,7 @@ export function PublicMobileFilterSheet({
           <SheetHeader className="border-b border-border/60 px-4 py-3 pr-10">
             <SheetTitle className="text-base">Filtrar oportunidades</SheetTitle>
             <SheetDescription className="text-xs">
-              Refine por localização, modalidade, senioridade e salário.
+              Refine por período, localização, modalidade e senioridade.
             </SheetDescription>
           </SheetHeader>
 

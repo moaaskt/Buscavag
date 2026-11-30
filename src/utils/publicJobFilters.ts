@@ -305,7 +305,6 @@ export function countActivePublicFilters(
     (state.incluirRemoto ? 1 : 0) +
     state.modalidade.length +
     state.senioridade.length +
-    (state.salario ? 1 : 0) +
     (state.periodo ? 1 : 0)
   );
 }

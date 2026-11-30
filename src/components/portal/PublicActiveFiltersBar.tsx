@@ -9,6 +9,7 @@ import {
   buildVagasHref,
   mergePublicJobFiltersResetPage,
   normalizePublicJobFilterState,
+  PERIOD_LABELS,
   SENIORITY_LABELS,
   WORK_MODEL_LABELS,
   type PublicJobFilterState,
@@ -33,6 +34,16 @@ export function PublicActiveFiltersBar({
   const [isPending, startTransition] = useTransition();
 
   const chips: ActiveFilterChip[] = [];
+
+  if (filters.periodo) {
+    chips.push({
+      key: `periodo-${filters.periodo}`,
+      label: `Período: ${PERIOD_LABELS[filters.periodo]}`,
+      nextState: mergePublicJobFiltersResetPage(filters, {
+        periodo: undefined,
+      }),
+    });
+  }
 
   if (filters.uf) {
     chips.push({
@@ -85,16 +96,6 @@ export function PublicActiveFiltersBar({
       label: SENIORITY_LABELS[seniority],
       nextState: mergePublicJobFiltersResetPage(filters, {
         senioridade: filters.senioridade.filter((item) => item !== seniority),
-      }),
-    });
-  }
-
-  if (filters.salario) {
-    chips.push({
-      key: 'salario',
-      label: 'Com salário',
-      nextState: mergePublicJobFiltersResetPage(filters, {
-        salario: false,
       }),
     });
   }
