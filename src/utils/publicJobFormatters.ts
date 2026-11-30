@@ -155,21 +155,7 @@ export function formatRelativePublishedAtPtBr(
   });
 }
 
-export function buildVagasHref(params: { q?: string; page?: number } = {}): string {
-  const search = new URLSearchParams();
-  const trimmedQ = params.q?.trim() || '';
-  if (trimmedQ) {
-    search.set('q', trimmedQ);
-  }
-
-  const pageNum = params.page ? Math.trunc(params.page) : 1;
-  if (pageNum > 1) {
-    search.set('page', String(pageNum));
-  }
-
-  const qs = search.toString();
-  return qs ? `/vagas?${qs}` : '/vagas';
-}
+export { buildVagasHref } from './publicJobFilters';
 
 export function computePaginationPages(
   currentPage: number,

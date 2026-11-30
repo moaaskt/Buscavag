@@ -4,7 +4,7 @@ import Link from 'next/link';
 export function PublicFooter() {
   return (
     <footer className="border-t border-border/60 bg-background/80 py-6 text-xs text-muted-foreground">
-      <div className="mx-auto flex max-w-5xl flex-col sm:flex-row items-center justify-between gap-3 px-4 sm:px-6">
+      <div className="mx-auto flex max-w-6xl flex-col sm:flex-row items-center justify-between gap-3 px-4 sm:px-6">
         <span className="font-mono text-center sm:text-left">
           © {new Date().getFullYear()} Buscavag • Catálogo Aberto de Vagas Tech
         </span>

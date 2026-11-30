@@ -1,39 +1,26 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { z } from 'zod';
 import { PublicJobRepository } from '@/db/publicJobRepository';
+import { PublicJobsApiQuerySchema } from '@/utils/publicJobFilters';
 
 export const dynamic = 'force-dynamic';
-
-const PublicJobsQuerySchema = z.object({
-  q: z
-    .string()
-    .trim()
-    .max(120, 'Termo de busca deve ter no máximo 120 caracteres')
-    .optional()
-    .default(''),
-  page: z.coerce
-    .number()
-    .int('Página deve ser um número inteiro')
-    .min(1, 'Página deve ser maior ou igual a 1')
-    .max(10_000, 'Página máxima permitida é 10000')
-    .optional()
-    .default(1),
-  limit: z.coerce
-    .number()
-    .int('Limite deve ser um número inteiro')
-    .min(1, 'Limite deve ser maior ou igual a 1')
-    .max(30, 'Limite máximo permitido é 30 vagas por página')
-    .optional()
-    .default(24),
-});
 
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
-    const parsed = PublicJobsQuerySchema.safeParse({
+    const modalidadeAll = searchParams.getAll('modalidade');
+    const senioridadeAll = searchParams.getAll('senioridade');
+
+    const parsed = PublicJobsApiQuerySchema.safeParse({
       q: searchParams.get('q') ?? undefined,
       page: searchParams.get('page') ?? undefined,
       limit: searchParams.get('limit') ?? undefined,
+      uf: searchParams.get('uf') ?? undefined,
+      cidade: searchParams.get('cidade') ?? undefined,
+      incluir_remoto: searchParams.get('incluir_remoto') ?? undefined,
+      modalidade: modalidadeAll.length > 0 ? modalidadeAll.join(',') : undefined,
+      senioridade: senioridadeAll.length > 0 ? senioridadeAll.join(',') : undefined,
+      salario: searchParams.get('salario') ?? undefined,
+      ordem: searchParams.get('ordem') ?? undefined,
     });
 
     if (!parsed.success) {
@@ -53,6 +40,8 @@ export async function GET(request: NextRequest) {
       success: true,
       data: result.jobs,
       pagination: result.pagination,
+      facets: result.facets,
+      appliedFilters: result.appliedFilters,
     });
   } catch (error) {
     console.error('[API /api/public/jobs GET error]:', error);
