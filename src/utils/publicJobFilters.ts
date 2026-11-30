@@ -34,6 +34,23 @@ export const SENIORITY_LABELS: Record<SenioritySlug, string> = {
 export const SORT_ORDER_SLUGS = ['recentes', 'relevancia'] as const;
 export type SortOrderSlug = (typeof SORT_ORDER_SLUGS)[number];
 
+export const PERIOD_SLUGS = ['24h', '3d', '7d'] as const;
+export type PeriodSlug = (typeof PERIOD_SLUGS)[number];
+
+export const PERIOD_LABELS: Record<PeriodSlug, string> = {
+  '24h': 'Últimas 24 horas',
+  '3d': 'Últimos 3 dias',
+  '7d': 'Últimos 7 dias',
+};
+
+const PERIOD_SET = new Set<string>(PERIOD_SLUGS);
+
+export function normalizePeriod(raw?: string | null): PeriodSlug | undefined {
+  if (!raw) return undefined;
+  const token = raw.trim().toLowerCase();
+  return PERIOD_SET.has(token) ? (token as PeriodSlug) : undefined;
+}
+
 export type RemoteToggleState =
   | 'hidden_no_uf'
   | 'disabled_contradictory'
@@ -49,6 +66,7 @@ export interface PublicJobFilterState {
   modalidade: WorkModelSlug[];
   senioridade: SenioritySlug[];
   salario: boolean;
+  periodo?: PeriodSlug;
   ordem: SortOrderSlug;
   page: number;
 }
@@ -171,6 +189,7 @@ export function normalizePublicJobFilterState(
   const ordem: SortOrderSlug =
     q.length > 0 && input.ordem === 'relevancia' ? 'relevancia' : 'recentes';
   const page = clampPage(input.page);
+  const periodo = normalizePeriod(input.periodo);
 
   return {
     q,
@@ -181,6 +200,7 @@ export function normalizePublicJobFilterState(
     modalidade,
     senioridade,
     salario,
+    ...(periodo ? { periodo } : {}),
     ordem,
     page,
   };
@@ -230,6 +250,7 @@ export function parsePublicJobFiltersFromRecord(
   const rawSalario = firstParamValue(record.salario);
   const rawOrdem = firstParamValue(record.ordem)?.trim().toLowerCase();
   const rawPage = firstParamValue(record.page);
+  const rawPeriodo = firstParamValue(record.periodo);
 
   return normalizePublicJobFilterState({
     q: rawQ ?? '',
@@ -239,6 +260,7 @@ export function parsePublicJobFiltersFromRecord(
     modalidade: rawModalidade as WorkModelSlug[],
     senioridade: rawSenioridade as SenioritySlug[],
     salario: isTruthySalaryFlag(rawSalario),
+    periodo: normalizePeriod(rawPeriodo),
     ordem: rawOrdem === 'relevancia' ? 'relevancia' : 'recentes',
     page: clampPage(rawPage),
   });
@@ -264,6 +286,7 @@ export function parsePublicJobFiltersFromSearchParams(sp: {
     modalidade: readMulti('modalidade'),
     senioridade: readMulti('senioridade'),
     salario: sp.get('salario') ?? undefined,
+    periodo: sp.get('periodo') ?? undefined,
     ordem: sp.get('ordem') ?? undefined,
     page: sp.get('page') ?? undefined,
   });
@@ -272,8 +295,9 @@ export function parsePublicJobFiltersFromSearchParams(sp: {
 export function countActivePublicFilters(
   state: Pick<
     PublicJobFilterState,
-    'uf' | 'cidade' | 'incluirRemoto' | 'modalidade' | 'senioridade' | 'salario'
-  >
+    'uf' | 'cidade' | 'incluirRemoto' | 'modalidade' | 'senioridade'
+  > &
+    Partial<Pick<PublicJobFilterState, 'salario' | 'periodo'>>
 ): number {
   return (
     (state.uf ? 1 : 0) +
@@ -281,7 +305,7 @@ export function countActivePublicFilters(
     (state.incluirRemoto ? 1 : 0) +
     state.modalidade.length +
     state.senioridade.length +
-    (state.salario ? 1 : 0)
+    (state.periodo ? 1 : 0)
   );
 }
 
@@ -307,6 +331,7 @@ export function mergePublicJobFiltersResetPage(
     modalidade: 'modalidade' in patch ? patch.modalidade : current.modalidade,
     senioridade: 'senioridade' in patch ? patch.senioridade : current.senioridade,
     salario: 'salario' in patch ? patch.salario : current.salario,
+    periodo: 'periodo' in patch ? patch.periodo : current.periodo,
     ordem: 'ordem' in patch ? patch.ordem : current.ordem,
     page: 1,
   });
@@ -333,6 +358,9 @@ export function buildVagasHref(input: Partial<PublicJobFilterState> = {}): strin
   }
   if (normalized.senioridade.length > 0) {
     search.set('senioridade', normalized.senioridade.join(','));
+  }
+  if (normalized.periodo) {
+    search.set('periodo', normalized.periodo);
   }
   if (normalized.salario) {
     search.set('salario', '1');
@@ -453,6 +481,11 @@ export const PublicJobsApiQuerySchema = z
       })
       .optional()
       .default('recentes'),
+    periodo: z
+      .enum(PERIOD_SLUGS, {
+        error: 'Parâmetro periodo inválido; valores aceitos: 24h, 3d, 7d',
+      })
+      .optional(),
   })
   .transform((parsed) => {
     const normalized = normalizePublicJobFilterState({
@@ -463,6 +496,7 @@ export const PublicJobsApiQuerySchema = z
       modalidade: parsed.modalidade,
       senioridade: parsed.senioridade,
       salario: isTruthySalaryFlag(parsed.salario),
+      periodo: parsed.periodo,
       ordem: parsed.ordem,
       page: parsed.page,
     });

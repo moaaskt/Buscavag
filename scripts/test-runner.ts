@@ -95,6 +95,12 @@ const TEST_SUITES: TestSuite[] = [
     description: 'Busca facetada tech (UF/Cidade/Remoto, Senioridade, Modalidade, Salário, Ordenação), SEO D-17 e integridade read-only',
   },
   {
+    id: 'phase6-catalog-refinement',
+    name: 'Catalog Refinement',
+    file: 'src/test-phase6-catalog-refinement.ts',
+    description: 'Filtro temporal SQL, alternância lista/grade SSR-safe, simplificação de filtros e mobile transacional',
+  },
+  {
     id: 'phase92',
     name: 'Fingerprinting & Deduplication',
     file: 'src/test-phase92.ts',

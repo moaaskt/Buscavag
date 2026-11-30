@@ -161,7 +161,7 @@ async function runPhase2FacetedSearchTests() {
       'Parser SSR deve fazer fallback de relevancia para recentes quando q está vazio'
     );
     assert.strictEqual(parsedSalaryAlias.page, 3);
-    assert.strictEqual(countActivePublicFilters(parsedSalaryAlias), 3);
+    assert.strictEqual(countActivePublicFilters(parsedSalaryAlias), 2);
 
     const mergedUfSwitch = mergePublicJobFiltersResetPage(parsedSalaryAlias, { uf: 'SP' });
     assert.strictEqual(mergedUfSwitch.uf, 'SP');
@@ -899,10 +899,14 @@ async function runPhase2FacetedSearchTests() {
       'Especialista / Tech Lead',
       'Não informada',
       'Sem senioridade explícita no anúncio',
-      'Apenas vagas com salário divulgado',
     ]) {
-      assert.ok(htmlNoUf.includes(label), `PublicFacetSections deve renderizar "${label}" (D-09/D-10/D-12)`);
+      assert.ok(htmlNoUf.includes(label), `PublicFacetSections deve renderizar "${label}" (D-09/D-10)`);
     }
+    assert.strictEqual(
+      htmlNoUf.includes('Apenas vagas com salário divulgado'),
+      false,
+      'Filtro de remuneração/salário deve estar completamente ausente de PublicFacetSections (D-13)'
+    );
     assert.ok(
       htmlNoUf.includes('border-dashed'),
       'Opção Não informada deve aparecer visualmente separada por divisor tracejado (D-10)'
@@ -975,7 +979,7 @@ async function runPhase2FacetedSearchTests() {
       'Com uf=SP e modalidade=remoto, deve exibir explicação de redundância (D-07.3)'
     );
 
-    // 6e. PublicMobileFilterSheet renders Filtros badge + 5 neutral quick chips without regional SC bias
+    // 6e. PublicMobileFilterSheet renders trigger with activeCount badge & neutral quick chips without salary (D-02, D-13)
     const htmlMobileSheet = renderWithRouter(
       React.createElement(PublicMobileFilterSheet, {
         filters: normalizePublicJobFilterState({
@@ -988,15 +992,20 @@ async function runPhase2FacetedSearchTests() {
     );
     assert.ok(htmlMobileSheet.includes('Filtros'), 'Mobile sheet deve renderizar botão Filtros (D-02)');
     assert.ok(
-      htmlMobileSheet.includes('>3<'),
-      'Mobile sheet deve exibir badge numérica com contagem de 3 filtros ativos (D-02)'
+      htmlMobileSheet.includes('>2<'),
+      'Mobile sheet deve exibir badge numérica com contagem de 2 filtros ativos (uf + modalidade; salario ignorado D-13)'
     );
-    for (const quickChip of ['Remoto', 'Sênior', 'Pleno', 'Júnior', 'Com salário']) {
+    for (const quickChip of ['Remoto', 'Sênior', 'Pleno', 'Júnior']) {
       assert.ok(
         htmlMobileSheet.includes(`>${quickChip}<`),
         `Mobile sheet deve renderizar quick chip neutro "${quickChip}" (D-02)`
       );
     }
+    assert.strictEqual(
+      htmlMobileSheet.includes('>Com salário<'),
+      false,
+      'Mobile sheet não deve conter quick chip de salário (D-13)'
+    );
     assert.strictEqual(
       htmlMobileSheet.includes('Santa Catarina') ||
         htmlMobileSheet.includes('Florianópolis') ||
@@ -1023,13 +1032,17 @@ async function runPhase2FacetedSearchTests() {
       'Remover filtro Cidade: São Paulo',
       'Remover filtro Remoto',
       'Remover filtro Sênior',
-      'Remover filtro Com salário',
     ]) {
       assert.ok(
         htmlActiveBar.includes(`aria-label="${expectedAria}"`),
         `PublicActiveFiltersBar deve renderizar botão "${expectedAria}" (D-16)`
       );
     }
+    assert.strictEqual(
+      htmlActiveBar.includes('aria-label="Remover filtro Com salário"'),
+      false,
+      'PublicActiveFiltersBar não deve renderizar chip de salário (D-13)'
+    );
     assert.ok(htmlActiveBar.includes('Limpar filtros'), 'PublicActiveFiltersBar deve renderizar Limpar filtros');
 
     // 6g. PublicSortSelect renders Mais recentes by default and Relevância when q is present

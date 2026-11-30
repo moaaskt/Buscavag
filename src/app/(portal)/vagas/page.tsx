@@ -1,7 +1,8 @@
 import React, { Suspense } from 'react';
 import type { Metadata } from 'next';
 import { PublicJobRepository } from '@/db/publicJobRepository';
-import { PublicJobCard } from '@/components/portal/PublicJobCard';
+import { PublicJobsContainer } from '@/components/portal/PublicJobsContainer';
+import { PublicViewModeToggle } from '@/components/portal/PublicViewModeToggle';
 import { PublicSearchBar } from '@/components/portal/PublicSearchBar';
 import { PublicEmptyState } from '@/components/portal/PublicEmptyState';
 import { PublicPagination } from '@/components/portal/PublicPagination';
@@ -91,7 +92,10 @@ export default async function VagasPage({ searchParams }: VagasPageProps) {
               )}
             </div>
 
-            <PublicSortSelect filters={result.appliedFilters} />
+            <div className="flex items-center gap-2">
+              <PublicViewModeToggle />
+              <PublicSortSelect filters={result.appliedFilters} />
+            </div>
           </div>
 
           <PublicActiveFiltersBar
@@ -107,13 +111,7 @@ export default async function VagasPage({ searchParams }: VagasPageProps) {
               totalPages={result.pagination.totalPages}
             />
           ) : (
-            <section aria-label="Lista de vagas">
-              <div className="flex flex-col gap-3">
-                {result.jobs.map((job) => (
-                  <PublicJobCard key={job.id} job={job} />
-                ))}
-              </div>
-            </section>
+            <PublicJobsContainer jobs={result.jobs} />
           )}
 
           {result.jobs.length > 0 && result.pagination.totalCount > 0 && (

@@ -13,6 +13,7 @@ import {
   mapRowSeniorityToSlug,
   mapRowWorkModelToSlug,
   normalizePublicJobFilterState,
+  type PeriodSlug,
   normalizeUf,
   PublicJobFilterState,
   RemoteToggleState,
@@ -231,12 +232,21 @@ function pickMostFrequentLabel(labelCounts: Map<string, number>): string {
   return bestLabel;
 }
 
+const PERIOD_SQL_MODIFIERS: Record<PeriodSlug, string> = {
+  '24h': '-1 day',
+  '3d': '-3 days',
+  '7d': '-7 days',
+};
+
 export class PublicJobRepository {
   constructor() {
     initDatabase();
   }
 
-  public searchPublicJobs(params: PublicJobSearchParams = {}): PublicJobSearchResult {
+  public searchPublicJobs(
+    params: PublicJobSearchParams = {},
+    options?: { now?: string }
+  ): PublicJobSearchResult {
     const appliedFilters = normalizePublicJobFilterState(params);
     const limit = Math.min(30, Math.max(1, Math.trunc(Number(params.limit) || 24)));
     const page = appliedFilters.page;
@@ -274,6 +284,15 @@ export class PublicJobRepository {
         pattern,
         pattern
       );
+    }
+
+    if (appliedFilters.periodo) {
+      const periodModifier = PERIOD_SQL_MODIFIERS[appliedFilters.periodo];
+      const nowRef = options?.now ?? 'now';
+      whereClauses.push(
+        "published_at IS NOT NULL AND TRIM(published_at) != '' AND datetime(published_at) >= datetime(?, ?)"
+      );
+      queryParams.push(nowRef, periodModifier);
     }
 
     const whereSql = whereClauses.join(' AND ');
