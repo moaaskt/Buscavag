@@ -7,6 +7,8 @@ import Database from 'better-sqlite3';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { NextRequest } from 'next/server';
+import type { PublicJobFacets } from './db/publicJobRepository';
+import type { PublicJobFilterState } from './utils/publicJobFilters';
 
 function sha256File(filePath: string): string {
   return crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
@@ -103,11 +105,10 @@ async function runPhase6CatalogRefinementTests() {
     assert.strictEqual(merged.periodo, '3d');
     assert.strictEqual(merged.page, 1);
     assert.strictEqual(countActivePublicFilters(normalizePublicJobFilterState({ periodo: '24h' })), 1);
-    // NOTE: salario still counts (+1) until the salary filter is removed from the UI in a later plan;
-    // dropping it here would regress Phase 2 SSR badge assertions.
+    // Plan 06-03: salario is removed from countActivePublicFilters (D-13, D-15), only periodo counts (+1)
     assert.strictEqual(
       countActivePublicFilters(normalizePublicJobFilterState({ salario: true, periodo: '7d' })),
-      2
+      1
     );
     console.log('  ✅ [PASS] Bloco 1');
 
@@ -456,6 +457,211 @@ async function runPhase6CatalogRefinementTests() {
     console.log('  ✅ [PASS] Bloco 3: Alternância Lista vs Grade, salvaguarda SSR anti-mismatch e contratos semânticos');
 
     // ---------------------------------------------------------------------
+    // Block 4: Sidebar hierarchy, collapsible location, salary removal & mobile staging
+    // ---------------------------------------------------------------------
+    console.log('\n--- 4. Sidebar Hierarchy, Collapsible Location, Salary Removal & Mobile Staging ---');
+
+    const { PublicFacetSidebar } = await import('./components/portal/PublicFacetSidebar');
+    const { PublicMobileFilterSheet } = await import('./components/portal/PublicMobileFilterSheet');
+    const { PublicActiveFiltersBar } = await import('./components/portal/PublicActiveFiltersBar');
+    const { AppRouterContext } = await import('next/dist/shared/lib/app-router-context.shared-runtime');
+
+    const mockRouterInstance = {
+      back: () => {},
+      forward: () => {},
+      refresh: () => {},
+      push: () => {},
+      replace: () => {},
+      prefetch: () => {},
+      bfcacheId: 'test-bfcache-id',
+    };
+
+    const renderWithRouter = (element: React.ReactElement): string =>
+      renderToStaticMarkup(
+        React.createElement(AppRouterContext.Provider, { value: mockRouterInstance }, element)
+      );
+
+    const sampleFacets: PublicJobFacets = {
+      states: [
+        { uf: 'SP', name: 'São Paulo', count: 42 },
+        { uf: 'SC', name: 'Santa Catarina', count: 12 },
+        { uf: 'RJ', name: 'Rio de Janeiro', count: 8 },
+      ],
+      cities: [
+        { slug: 'sao-paulo', label: 'São Paulo', count: 25 },
+        { slug: 'campinas', label: 'Campinas', count: 7 },
+      ],
+      workModels: [
+        { slug: 'remoto', label: 'Remoto', count: 30 },
+        { slug: 'hibrido', label: 'Híbrido', count: 14 },
+        { slug: 'presencial', label: 'Presencial', count: 10 },
+      ],
+      seniorities: [
+        { slug: 'estagio', label: 'Estágio', count: 2 },
+        { slug: 'junior', label: 'Júnior', count: 10 },
+        { slug: 'pleno', label: 'Pleno', count: 20 },
+        { slug: 'senior', label: 'Sênior', count: 15 },
+        { slug: 'lideranca', label: 'Especialista / Tech Lead', count: 4 },
+        { slug: 'nao-informada', label: 'Não informada', count: 6, isUnspecified: true },
+      ],
+      hasSalaryCount: 18,
+      remoteAdditionCount: 19,
+      remoteToggleState: 'hidden_no_uf',
+    };
+
+    // 4.1 PublicFacetSidebar Static Markup Audit
+    const sidebarHtml = renderWithRouter(
+      React.createElement(PublicFacetSidebar, {
+        filters: normalizePublicJobFilterState({}),
+        facets: sampleFacets,
+      })
+    );
+
+    // Assert open section: Período de Publicação RadioGroup
+    assert.ok(sidebarHtml.includes('Período de Publicação'), 'Sidebar deve renderizar título "Período de Publicação"');
+    assert.ok(sidebarHtml.includes('Qualquer período'), 'Sidebar deve renderizar opção "Qualquer período"');
+    assert.ok(sidebarHtml.includes('Últimas 24 horas'), 'Sidebar deve renderizar opção "Últimas 24 horas"');
+    assert.ok(sidebarHtml.includes('Últimos 3 dias'), 'Sidebar deve renderizar opção "Últimos 3 dias"');
+    assert.ok(sidebarHtml.includes('Últimos 7 dias'), 'Sidebar deve renderizar opção "Últimos 7 dias"');
+    assert.ok(sidebarHtml.includes('data-slot="radio-group"'), 'Sidebar deve conter RadioGroup data-slot');
+
+    // Assert open primary sections: Modalidade de Trabalho and Senioridade
+    assert.ok(sidebarHtml.includes('Modalidade de Trabalho'), 'Sidebar deve conter seção aberta "Modalidade de Trabalho"');
+    assert.ok(sidebarHtml.includes('Senioridade'), 'Sidebar deve conter seção aberta "Senioridade"');
+
+    // Assert collapsible Localização section with Chevron trigger
+    assert.ok(sidebarHtml.includes('Localização'), 'Sidebar deve conter cabeçalho/trigger "Localização"');
+    assert.ok(sidebarHtml.includes('data-slot="collapsible"'), 'Sidebar deve conter container de Collapsible');
+    assert.ok(sidebarHtml.includes('data-slot="collapsible-trigger"'), 'Sidebar deve conter CollapsibleTrigger');
+    assert.ok(
+      sidebarHtml.includes('lucide-chevron-down') || sidebarHtml.includes('lucide-chevron-up'),
+      'Sidebar deve renderizar ícone Chevron no trigger de Localização'
+    );
+
+    // Assert complete salary removal (D-13)
+    assert.strictEqual(
+      /aria-labelledby="[^"]*salary-heading"/i.test(sidebarHtml),
+      false,
+      'Sidebar NÃO deve conter seção aria-labelledby=".*salary-heading" (D-13)'
+    );
+    assert.strictEqual(
+      sidebarHtml.includes('Apenas vagas com salário divulgado'),
+      false,
+      'Sidebar NÃO deve conter texto "Apenas vagas com salário divulgado" (D-13)'
+    );
+    assert.strictEqual(
+      sidebarHtml.includes('Remuneração'),
+      false,
+      'Sidebar NÃO deve conter cabeçalho "Remuneração" (D-13)'
+    );
+
+    // 4.2 PublicMobileFilterSheet Static Markup Audit
+    const mobileSheetHtml = renderWithRouter(
+      React.createElement(PublicMobileFilterSheet, {
+        filters: normalizePublicJobFilterState({ uf: 'SP', modalidade: ['remoto'] }),
+        facets: sampleFacets,
+      })
+    );
+
+    // Assert neutral quick chips
+    for (const quickChip of ['Remoto', 'Sênior', 'Pleno', 'Júnior']) {
+      assert.ok(
+        mobileSheetHtml.includes(`>${quickChip}<`),
+        `Mobile sheet deve conter quick chip neutro "${quickChip}"`
+      );
+    }
+    // Assert zero matches for salary quick chip
+    assert.strictEqual(
+      mobileSheetHtml.includes('Com salário'),
+      false,
+      'Mobile sheet NÃO deve conter quick chip "Com salário" (D-13)'
+    );
+
+    // 4.3 PublicActiveFiltersBar Static Markup Audit
+    const activeBarWithPeriodHtml = renderWithRouter(
+      React.createElement(PublicActiveFiltersBar, {
+        filters: normalizePublicJobFilterState({
+          periodo: '24h',
+          salario: true,
+        }),
+        facets: sampleFacets,
+      })
+    );
+
+    assert.ok(
+      activeBarWithPeriodHtml.includes('Período: Últimas 24 horas'),
+      'PublicActiveFiltersBar DEVE renderizar chip "Período: Últimas 24 horas" quando periodo="24h" (D-15)'
+    );
+    assert.ok(
+      activeBarWithPeriodHtml.includes('aria-label="Remover filtro Período: Últimas 24 horas"'),
+      'Chip de período deve possuir botão acessível de remoção'
+    );
+    assert.strictEqual(
+      activeBarWithPeriodHtml.includes('Com salário'),
+      false,
+      'PublicActiveFiltersBar NÃO deve renderizar chip de salário mesmo se filters.salario for true (D-13, D-15)'
+    );
+
+    // 4.4 Mobile Sheet Transactional State Pure Helpers Audit
+    // LIMITATION (explicit): renderToStaticMarkup and simulated functions only prove static markup
+    // and pure helpers; they do NOT prove real transactional behavior and MUST NOT be reported as
+    // evidence of D-16. Real evidence is Task 4 (mandatory interaction checklist). They stay as cheap regression guards.
+    const openDraft = (currentFilters: PublicJobFilterState): PublicJobFilterState => ({
+      ...currentFilters,
+    });
+    const clearDraft = (currentFilters: PublicJobFilterState): PublicJobFilterState =>
+      normalizePublicJobFilterState({
+        q: currentFilters.q,
+        page: 1,
+      });
+    const discardDraft = (
+      originalFilters: PublicJobFilterState,
+      _unappliedDraft: PublicJobFilterState
+    ): PublicJobFilterState => ({
+      ...originalFilters,
+    });
+
+    const initialAppliedFilters = normalizePublicJobFilterState({
+      q: 'typescript',
+      uf: 'SP',
+      modalidade: ['remoto'],
+      senioridade: ['senior'],
+      periodo: '3d',
+      page: 2,
+    });
+
+    // Test open draft snapshot
+    const draftAtOpen = openDraft(initialAppliedFilters);
+    assert.deepStrictEqual(draftAtOpen, initialAppliedFilters, 'openDraft cria snapshot idêntico ao estado aplicado');
+
+    // Test edit in draft
+    const editedDraft = mergePublicJobFiltersResetPage(draftAtOpen, {
+      periodo: '24h',
+      modalidade: ['remoto', 'hibrido'],
+    });
+    assert.strictEqual(editedDraft.periodo, '24h');
+    assert.strictEqual(initialAppliedFilters.periodo, '3d', 'Edição em draft NÃO afeta os filtros aplicados');
+
+    // Test clear draft
+    const clearedDraft = clearDraft(editedDraft);
+    assert.strictEqual(clearedDraft.q, 'typescript', 'clearDraft preserva a query q');
+    assert.strictEqual(clearedDraft.page, 1, 'clearDraft reseta a página para 1');
+    assert.strictEqual(clearedDraft.uf, null, 'clearDraft limpa uf');
+    assert.strictEqual(clearedDraft.modalidade.length, 0, 'clearDraft limpa modalidade');
+    assert.strictEqual(clearedDraft.senioridade.length, 0, 'clearDraft limpa senioridade');
+    assert.strictEqual(clearedDraft.periodo, undefined, 'clearDraft limpa periodo');
+
+    // Test discard draft on cancel / close without apply
+    const discardedResult = discardDraft(initialAppliedFilters, editedDraft);
+    assert.deepStrictEqual(
+      discardedResult,
+      initialAppliedFilters,
+      'discardDraft restaura deterministicamente os filtros aplicados originais'
+    );
+
+    console.log('  ✅ [PASS] Bloco 4: Hierarquia da Sidebar, colapsabilidade, remoção de salário e lógica transacional mobile');
+
+    // ---------------------------------------------------------------------
     // Block 5: API route
     // ---------------------------------------------------------------------
     console.log('\n--- 5. GET /api/public/jobs ---');
@@ -490,7 +696,7 @@ async function runPhase6CatalogRefinementTests() {
     }
   }
 
-  console.log('\n🎉 PHASE 6 (06-01): TODOS OS TESTES PASSARAM\n');
+  console.log('\n🎉 PHASE 6 (06-03): TODOS OS 5 BLOCOS PASSARAM COM SUCESSO\n');
 }
 
 runPhase6CatalogRefinementTests().catch((err) => {
