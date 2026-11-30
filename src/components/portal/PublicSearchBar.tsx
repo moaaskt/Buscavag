@@ -1,11 +1,15 @@
 'use client';
 
-import React, { useEffect, useRef, useState, useTransition } from 'react';
+import React, { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Loader2, Search, X } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { buildVagasHref } from '@/utils/publicJobFormatters';
+import {
+  buildVagasHref,
+  mergePublicJobFiltersResetPage,
+  parsePublicJobFiltersFromSearchParams,
+} from '@/utils/publicJobFilters';
 
 export interface PublicSearchBarProps {
   initialQuery?: string;
@@ -14,7 +18,11 @@ export interface PublicSearchBarProps {
 export function PublicSearchBar({ initialQuery }: PublicSearchBarProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const urlQuery = (searchParams.get('q') ?? '').trim().slice(0, 120);
+  const currentFilters = useMemo(
+    () => parsePublicJobFiltersFromSearchParams(searchParams),
+    [searchParams]
+  );
+  const urlQuery = currentFilters.q;
 
   const [query, setQuery] = useState(initialQuery ?? '');
   const [isPending, startTransition] = useTransition();
@@ -29,7 +37,7 @@ export function PublicSearchBar({ initialQuery }: PublicSearchBarProps) {
     }
   }, [urlQuery]);
 
-  // 400ms debounced reactive search for >= 3 characters or clearing an active URL query (D-06)
+  // 400ms debounced reactive search preserving active facets while resetting page to 1 (D-15, D-16)
   useEffect(() => {
     if (debounceRef.current) {
       clearTimeout(debounceRef.current);
@@ -50,10 +58,11 @@ export function PublicSearchBar({ initialQuery }: PublicSearchBarProps) {
 
     debounceRef.current = setTimeout(() => {
       prevUrlQueryRef.current = trimmed;
+      const nextHref = buildVagasHref(
+        mergePublicJobFiltersResetPage(currentFilters, { q: trimmed })
+      );
       startTransition(() => {
-        router.replace(buildVagasHref({ q: trimmed, page: 1 }), {
-          scroll: false,
-        });
+        router.replace(nextHref, { scroll: false });
       });
     }, 400);
 
@@ -63,7 +72,7 @@ export function PublicSearchBar({ initialQuery }: PublicSearchBarProps) {
         debounceRef.current = null;
       }
     };
-  }, [query, urlQuery, router]);
+  }, [query, urlQuery, currentFilters, router]);
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -74,8 +83,11 @@ export function PublicSearchBar({ initialQuery }: PublicSearchBarProps) {
 
     const trimmed = query.trim();
     prevUrlQueryRef.current = trimmed;
+    const nextHref = buildVagasHref(
+      mergePublicJobFiltersResetPage(currentFilters, { q: trimmed })
+    );
     startTransition(() => {
-      router.push(buildVagasHref({ q: trimmed, page: 1 }));
+      router.push(nextHref);
     });
   };
 
@@ -88,8 +100,11 @@ export function PublicSearchBar({ initialQuery }: PublicSearchBarProps) {
     setQuery('');
     if (urlQuery.length > 0) {
       prevUrlQueryRef.current = '';
+      const nextHref = buildVagasHref(
+        mergePublicJobFiltersResetPage(currentFilters, { q: '' })
+      );
       startTransition(() => {
-        router.replace(buildVagasHref({ q: '', page: 1 }), { scroll: false });
+        router.replace(nextHref, { scroll: false });
       });
     }
   };

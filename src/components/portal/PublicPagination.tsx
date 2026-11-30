@@ -8,13 +8,15 @@ import {
   PaginationNext,
   PaginationPrevious,
 } from '@/components/ui/pagination';
-import { buildVagasHref, computePaginationPages } from '@/utils/publicJobFormatters';
+import { computePaginationPages } from '@/utils/publicJobFormatters';
+import { buildVagasHref, type PublicJobFilterState } from '@/utils/publicJobFilters';
 
 export interface PublicPaginationProps {
   page: number;
   totalPages: number;
   totalCount: number;
   q?: string;
+  filters?: Partial<PublicJobFilterState>;
 }
 
 export function PublicPagination({
@@ -22,6 +24,7 @@ export function PublicPagination({
   totalPages,
   totalCount,
   q,
+  filters,
 }: PublicPaginationProps) {
   if (totalPages <= 0 || totalCount <= 0) {
     return null;
@@ -30,6 +33,10 @@ export function PublicPagination({
   const safePage = Math.min(totalPages, Math.max(1, Math.trunc(page) || 1));
   const pages = computePaginationPages(safePage, totalPages);
   const prevTarget = page > totalPages ? totalPages : safePage - 1;
+  const baseFilters: Partial<PublicJobFilterState> = {
+    ...filters,
+    ...(filters?.q !== undefined ? {} : { q }),
+  };
 
   return (
     <div className="flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-border/60 pt-5">
@@ -44,7 +51,7 @@ export function PublicPagination({
             <PaginationItem>
               {safePage > 1 ? (
                 <PaginationPrevious
-                  render={<Link href={buildVagasHref({ q, page: prevTarget })} />}
+                  render={<Link href={buildVagasHref({ ...baseFilters, page: prevTarget })} />}
                 />
               ) : (
                 <PaginationPrevious
@@ -61,7 +68,7 @@ export function PublicPagination({
                 ) : (
                   <PaginationLink
                     isActive={item === safePage}
-                    render={<Link href={buildVagasHref({ q, page: item })} />}
+                    render={<Link href={buildVagasHref({ ...baseFilters, page: item })} />}
                   >
                     {item}
                   </PaginationLink>
@@ -72,7 +79,7 @@ export function PublicPagination({
             <PaginationItem>
               {safePage < totalPages ? (
                 <PaginationNext
-                  render={<Link href={buildVagasHref({ q, page: safePage + 1 })} />}
+                  render={<Link href={buildVagasHref({ ...baseFilters, page: safePage + 1 })} />}
                 />
               ) : (
                 <PaginationNext
