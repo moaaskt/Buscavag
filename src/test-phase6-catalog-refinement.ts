@@ -254,7 +254,11 @@ async function runPhase6CatalogRefinementTests() {
     const {
       getViewModeSnapshot,
       getViewModeServerSnapshot,
+      isDesktopViewport,
+      getStoredViewMode,
       VIEW_MODE_STORAGE_KEY,
+      DESKTOP_MIN_WIDTH,
+      DESKTOP_MEDIA_QUERY,
     } = await import('./hooks/useViewMode');
     const { PublicJobsContainer } = await import('./components/portal/PublicJobsContainer');
     const { PublicJobCard } = await import('./components/portal/PublicJobCard');
@@ -362,7 +366,7 @@ async function runPhase6CatalogRefinementTests() {
       'PublicJobsContainer DEVE renderizar com "flex flex-col gap-3" no SSR (snapshot de servidor list)'
     );
     assert.ok(
-      !containerHtml.includes('grid-cols-1 md:grid-cols-2'),
+      !containerHtml.includes('grid-cols-1 md:grid-cols-2') && !containerHtml.includes('lg:grid-cols-2'),
       'PublicJobsContainer no SSR NÃO deve conter classes de grid para prevenir hydration mismatch'
     );
     assert.ok(containerHtml.includes('Desenvolvedor Frontend Sênior'));
@@ -453,8 +457,87 @@ async function runPhase6CatalogRefinementTests() {
       toggleHtml.includes('aria-pressed="false"'),
       'Botão grade deve ter aria-pressed="false" no SSR por padrão'
     );
+    assert.ok(
+      toggleHtml.includes('hidden lg:inline-flex'),
+      'PublicViewModeToggle DEVE conter "hidden lg:inline-flex" para ocultar em mobile/tablet (<1024px) e exibir em desktop (D-17)'
+    );
 
-    console.log('  ✅ [PASS] Bloco 3: Alternância Lista vs Grade, salvaguarda SSR anti-mismatch e contratos semânticos');
+    // 3.3 Breakpoint & Desktop/Mobile Isolation Tests (SEARCH-09, D-17)
+    console.log('  Testing breakpoint isolation and desktop/mobile viewMode enforcement (D-17)...');
+    assert.strictEqual(DESKTOP_MIN_WIDTH, 1024, 'DESKTOP_MIN_WIDTH deve ser 1024px');
+    assert.strictEqual(DESKTOP_MEDIA_QUERY, '(min-width: 1024px)', 'DESKTOP_MEDIA_QUERY deve ser (min-width: 1024px)');
+
+    const originalWindow = (globalThis as any).window;
+    try {
+      // Setup stored preference as 'grid'
+      (globalThis as any).localStorage = {
+        getItem: (k: string) => (k === VIEW_MODE_STORAGE_KEY ? 'grid' : null),
+        setItem: () => {
+          throw new Error('localStorage.setItem NÃO pode ser invocado durante inspeção responsiva');
+        },
+      };
+
+      // Helper to mock window with given width and matchMedia
+      const setMockWindow = (width: number) => {
+        (globalThis as any).window = {
+          innerWidth: width,
+          matchMedia: (query: string) => {
+            const minWidthMatch = query.match(/min-width:\s*(\d+)px/);
+            const minWidth = minWidthMatch ? parseInt(minWidthMatch[1], 10) : 1024;
+            return {
+              matches: width >= minWidth,
+              addEventListener: () => {},
+              removeEventListener: () => {},
+            };
+          },
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          dispatchEvent: () => true,
+        };
+      };
+
+      // Mobile (390px): Must force 'list', preserve 'grid' in localStorage
+      setMockWindow(390);
+      assert.strictEqual(isDesktopViewport(), false, '390px (mobile) NÃO é desktop');
+      assert.strictEqual(getViewModeSnapshot(), 'list', 'Mobile (390px) DEVE forçar layout "list" mesmo com "grid" em localStorage');
+      assert.strictEqual(getStoredViewMode(), 'grid', 'Preferência "grid" em localStorage NÃO deve ser apagada no mobile');
+
+      // Tablet (768px): Must force 'list', preserve 'grid' in localStorage
+      setMockWindow(768);
+      assert.strictEqual(isDesktopViewport(), false, '768px (tablet) NÃO é desktop');
+      assert.strictEqual(getViewModeSnapshot(), 'list', 'Tablet (768px) DEVE forçar layout "list" mesmo com "grid" em localStorage');
+      assert.strictEqual(getStoredViewMode(), 'grid', 'Preferência "grid" em localStorage NÃO deve ser apagada no tablet');
+
+      // Tablet boundary (1023px): Must force 'list'
+      setMockWindow(1023);
+      assert.strictEqual(isDesktopViewport(), false, '1023px (limite tablet) NÃO é desktop');
+      assert.strictEqual(getViewModeSnapshot(), 'list', 'Limite tablet (1023px) DEVE forçar layout "list"');
+      assert.strictEqual(getStoredViewMode(), 'grid', 'Preferência "grid" em localStorage permanece intacta no limite de 1023px');
+
+      // Desktop boundary (1024px): Must restore 'grid'
+      setMockWindow(1024);
+      assert.strictEqual(isDesktopViewport(), true, '1024px (limite desktop) É desktop');
+      assert.strictEqual(getViewModeSnapshot(), 'grid', 'Desktop (1024px) DEVE restaurar a preferência "grid" salva');
+
+      // Desktop standard (1280px): Must keep 'grid'
+      setMockWindow(1280);
+      assert.strictEqual(isDesktopViewport(), true, '1280px (desktop) É desktop');
+      assert.strictEqual(getViewModeSnapshot(), 'grid', 'Desktop (1280px) DEVE manter "grid"');
+
+      // Dynamic resize simulation: Desktop (1280) -> Mobile (390) -> Desktop (1024)
+      setMockWindow(1280);
+      assert.strictEqual(getViewModeSnapshot(), 'grid', 'Inicia em desktop com grid');
+      setMockWindow(390);
+      assert.strictEqual(getViewModeSnapshot(), 'list', 'Ao redimensionar para mobile vira list sem mutação no storage');
+      setMockWindow(1024);
+      assert.strictEqual(getViewModeSnapshot(), 'grid', 'Ao retornar para desktop restaura grid automaticamente');
+
+    } finally {
+      (globalThis as any).window = originalWindow;
+      (globalThis as any).localStorage = originalLocalStorage;
+    }
+
+    console.log('  ✅ [PASS] Bloco 3: Alternância Lista vs Grade, salvaguarda SSR anti-mismatch, contratos semânticos e responsividade 1024px (D-17)');
 
     // ---------------------------------------------------------------------
     // Block 4: Sidebar hierarchy, collapsible location, salary removal & mobile staging

@@ -18,7 +18,7 @@ export function PublicJobsContainer({ jobs }: PublicJobsContainerProps) {
       <div
         className={cn(
           viewMode === 'grid'
-            ? 'grid grid-cols-1 md:grid-cols-2 gap-4'
+            ? 'grid grid-cols-1 lg:grid-cols-2 gap-4'
             : 'flex flex-col gap-3'
         )}
       >

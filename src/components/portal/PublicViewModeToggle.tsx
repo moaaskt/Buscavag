@@ -10,14 +10,21 @@ const OPTIONS: Array<{ value: ViewMode; label: string; Icon: typeof LayoutList }
   { value: 'grid', label: 'Visualização em grade', Icon: LayoutGrid },
 ];
 
-export function PublicViewModeToggle() {
+export interface PublicViewModeToggleProps {
+  className?: string;
+}
+
+export function PublicViewModeToggle({ className }: PublicViewModeToggleProps = {}) {
   const { viewMode, setViewMode } = useViewMode();
 
   return (
     <div
       role="group"
       aria-label="Modo de visualização do catálogo"
-      className="inline-flex h-8 items-center rounded-lg border border-border/70 bg-muted/40 p-0.5 text-muted-foreground shadow-2xs"
+      className={cn(
+        'hidden lg:inline-flex h-8 items-center rounded-lg border border-border/70 bg-muted/40 p-0.5 text-muted-foreground shadow-2xs',
+        className
+      )}
     >
       {OPTIONS.map(({ value, label, Icon }) => {
         const active = viewMode === value;
