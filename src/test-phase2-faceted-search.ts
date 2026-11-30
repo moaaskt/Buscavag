@@ -3,8 +3,15 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import Database from 'better-sqlite3';
 import { NextRequest } from 'next/server';
+import {
+  AppRouterContext,
+  type AppRouterInstance,
+} from 'next/dist/shared/lib/app-router-context.shared-runtime';
+import type { PublicJobFacets } from './db/publicJobRepository';
 import { generateJobFingerprint } from './utils/fingerprint';
 import {
   buildVagasHref,
@@ -12,6 +19,7 @@ import {
   countActivePublicFilters,
   hasDisclosedSalary,
   mergePublicJobFiltersResetPage,
+  normalizePublicJobFilterState,
   parsePublicJobFiltersFromRecord,
   parsePublicJobFiltersFromSearchParams,
   slugifyCity,
@@ -809,6 +817,400 @@ async function runPhase2FacetedSearchTests() {
     }
 
     console.log('  ✅ [PASS] Seção 5: Zod 400/200, zero vazamento V4 e tabela SEO D-17 aprovados');
+
+    // =========================================================================
+    // SEÇÃO 6: SSR Markup & Component Behavioral Contracts (D-01..D-16)
+    // =========================================================================
+    console.log('\n--- 6. SSR Component Markup & Behavioral Contracts (D-01..D-16) ---');
+
+    const { PublicFacetSections } = await import('./components/portal/PublicFacetSidebar');
+    const { PublicMobileFilterSheet } = await import('./components/portal/PublicMobileFilterSheet');
+    const { PublicActiveFiltersBar } = await import('./components/portal/PublicActiveFiltersBar');
+    const { PublicSortSelect } = await import('./components/portal/PublicSortSelect');
+    const { PublicPagination } = await import('./components/portal/PublicPagination');
+    const { PublicEmptyState } = await import('./components/portal/PublicEmptyState');
+
+    const mockRouter: AppRouterInstance = {
+      back: () => {},
+      forward: () => {},
+      refresh: () => {},
+      push: () => {},
+      replace: () => {},
+      prefetch: () => {},
+      bfcacheId: 'test-bfcache-id',
+    };
+
+    const renderWithRouter = (element: React.ReactElement): string =>
+      renderToStaticMarkup(
+        React.createElement(AppRouterContext.Provider, { value: mockRouter }, element)
+      );
+
+    const sampleFacets: PublicJobFacets = {
+      states: [
+        { uf: 'SP', name: 'São Paulo', count: 42 },
+        { uf: 'SC', name: 'Santa Catarina', count: 12 },
+        { uf: 'RJ', name: 'Rio de Janeiro', count: 8 },
+      ],
+      cities: [
+        { slug: 'sao-paulo', label: 'São Paulo', count: 25 },
+        { slug: 'campinas', label: 'Campinas', count: 7 },
+      ],
+      workModels: [
+        { slug: 'remoto', label: 'Remoto', count: 30 },
+        { slug: 'hibrido', label: 'Híbrido', count: 14 },
+        { slug: 'presencial', label: 'Presencial', count: 10 },
+      ],
+      seniorities: [
+        { slug: 'estagio', label: 'Estágio', count: 2 },
+        { slug: 'junior', label: 'Júnior', count: 10 },
+        { slug: 'pleno', label: 'Pleno', count: 20 },
+        { slug: 'senior', label: 'Sênior', count: 15 },
+        { slug: 'lideranca', label: 'Especialista / Tech Lead', count: 4 },
+        { slug: 'nao-informada', label: 'Não informada', count: 6, isUnspecified: true },
+      ],
+      hasSalaryCount: 18,
+      remoteAdditionCount: 19,
+      remoteToggleState: 'hidden_no_uf',
+    };
+
+    // 6a. uf === null omits City selector and remote toggle, renders 5+1 seniorities & salary toggle
+    const htmlNoUf = renderToStaticMarkup(
+      React.createElement(PublicFacetSections, {
+        filters: normalizePublicJobFilterState({}),
+        facets: sampleFacets,
+        onChangeFilters: () => {},
+      })
+    );
+    assert.strictEqual(
+      htmlNoUf.includes('Selecionar cidade'),
+      false,
+      'Sem uf selecionado, seletor de Cidade deve ficar oculto (D-04)'
+    );
+    assert.strictEqual(
+      htmlNoUf.includes('Incluir vagas 100% remotas'),
+      false,
+      'Sem uf selecionado, toggle Incluir vagas 100% remotas deve ficar oculto (D-06)'
+    );
+    for (const label of [
+      'Estágio',
+      'Júnior',
+      'Pleno',
+      'Sênior',
+      'Especialista / Tech Lead',
+      'Não informada',
+      'Sem senioridade explícita no anúncio',
+      'Apenas vagas com salário divulgado',
+    ]) {
+      assert.ok(htmlNoUf.includes(label), `PublicFacetSections deve renderizar "${label}" (D-09/D-10/D-12)`);
+    }
+    assert.ok(
+      htmlNoUf.includes('border-dashed'),
+      'Opção Não informada deve aparecer visualmente separada por divisor tracejado (D-10)'
+    );
+
+    // 6b. uf === 'SP' & modalidade === [] shows City selector and enabled remote toggle with (+19)
+    const htmlSpEnabled = renderToStaticMarkup(
+      React.createElement(PublicFacetSections, {
+        filters: normalizePublicJobFilterState({ uf: 'SP', cidade: 'sao-paulo' }),
+        facets: sampleFacets,
+        onChangeFilters: () => {},
+      })
+    );
+    assert.ok(htmlSpEnabled.includes('Selecionar cidade'), 'Com uf=SP, seletor de Cidade deve aparecer (D-04)');
+    assert.ok(
+      htmlSpEnabled.includes('São Paulo (25)'),
+      'Com uf=SP&cidade=sao-paulo, trigger de Cidade deve exibir rótulo São Paulo (25)'
+    );
+    assert.ok(
+      htmlSpEnabled.includes('Incluir vagas 100% remotas') && htmlSpEnabled.includes('(+19)'),
+      'Com uf=SP sem modalidade, toggle 100% remotas deve exibir contador (+19) (D-06/D-07.2)'
+    );
+    const remoteSwitchTagSp = htmlSpEnabled.match(/<[^>]*aria-label="Incluir vagas 100% remotas"[^>]*>/i)?.[0] ?? '';
+    assert.ok(remoteSwitchTagSp.length > 0, 'Switch de incluir vagas 100% remotas deve existir');
+    assert.strictEqual(
+      /\bdisabled(?:=|\s|>)/i.test(remoteSwitchTagSp) || remoteSwitchTagSp.includes('aria-disabled="true"'),
+      false,
+      'Com uf=SP sem modalidade restritiva, switch 100% remotas deve estar habilitado (D-07.2)'
+    );
+
+    // 6c. uf === 'SP' & modalidade === ['presencial'] disables toggle with contradictory helper text
+    const htmlSpPresencial = renderToStaticMarkup(
+      React.createElement(PublicFacetSections, {
+        filters: normalizePublicJobFilterState({ uf: 'SP', modalidade: ['presencial'] }),
+        facets: sampleFacets,
+        onChangeFilters: () => {},
+      })
+    );
+    const remoteSwitchPresencial =
+      htmlSpPresencial.match(/<[^>]*aria-label="Incluir vagas 100% remotas"[^>]*>/i)?.[0] ?? '';
+    assert.ok(
+      remoteSwitchPresencial.includes('data-disabled') ||
+        remoteSwitchPresencial.includes('aria-disabled="true"') ||
+        /\bdisabled(?:=|\s|>)/i.test(remoteSwitchPresencial),
+      'Com uf=SP e modalidade=presencial, switch 100% remotas deve estar desabilitado (D-07.1)'
+    );
+    assert.ok(
+      htmlSpPresencial.includes('Indisponível com modalidade presencial ou híbrida selecionada.'),
+      'Com uf=SP e modalidade=presencial, deve exibir explicação contraditória (D-07.1)'
+    );
+
+    // 6d. uf === 'SP' & modalidade === ['remoto'] disables toggle with redundant helper text
+    const htmlSpRemoto = renderToStaticMarkup(
+      React.createElement(PublicFacetSections, {
+        filters: normalizePublicJobFilterState({ uf: 'SP', modalidade: ['remoto'] }),
+        facets: sampleFacets,
+        onChangeFilters: () => {},
+      })
+    );
+    const remoteSwitchRemoto =
+      htmlSpRemoto.match(/<[^>]*aria-label="Incluir vagas 100% remotas"[^>]*>/i)?.[0] ?? '';
+    assert.ok(
+      remoteSwitchRemoto.includes('data-disabled') ||
+        remoteSwitchRemoto.includes('aria-disabled="true"') ||
+        /\bdisabled(?:=|\s|>)/i.test(remoteSwitchRemoto),
+      'Com uf=SP e modalidade=remoto, switch 100% remotas deve estar desabilitado (D-07.3)'
+    );
+    assert.ok(
+      htmlSpRemoto.includes('Já contemplado pelo filtro de modalidade Remoto.'),
+      'Com uf=SP e modalidade=remoto, deve exibir explicação de redundância (D-07.3)'
+    );
+
+    // 6e. PublicMobileFilterSheet renders Filtros badge + 5 neutral quick chips without regional SC bias
+    const htmlMobileSheet = renderWithRouter(
+      React.createElement(PublicMobileFilterSheet, {
+        filters: normalizePublicJobFilterState({
+          uf: 'SP',
+          modalidade: ['remoto'],
+          salario: true,
+        }),
+        facets: sampleFacets,
+      })
+    );
+    assert.ok(htmlMobileSheet.includes('Filtros'), 'Mobile sheet deve renderizar botão Filtros (D-02)');
+    assert.ok(
+      htmlMobileSheet.includes('>3<'),
+      'Mobile sheet deve exibir badge numérica com contagem de 3 filtros ativos (D-02)'
+    );
+    for (const quickChip of ['Remoto', 'Sênior', 'Pleno', 'Júnior', 'Com salário']) {
+      assert.ok(
+        htmlMobileSheet.includes(`>${quickChip}<`),
+        `Mobile sheet deve renderizar quick chip neutro "${quickChip}" (D-02)`
+      );
+    }
+    assert.strictEqual(
+      htmlMobileSheet.includes('Santa Catarina') ||
+        htmlMobileSheet.includes('Florianópolis') ||
+        htmlMobileSheet.includes('Vagas SC'),
+      false,
+      'Mobile quick chips não podem conter viés regional SC (D-03)'
+    );
+
+    // 6f. PublicActiveFiltersBar renders removable chips with aria-label and Limpar filtros
+    const htmlActiveBar = renderWithRouter(
+      React.createElement(PublicActiveFiltersBar, {
+        filters: normalizePublicJobFilterState({
+          uf: 'SP',
+          cidade: 'sao-paulo',
+          modalidade: ['remoto'],
+          senioridade: ['senior'],
+          salario: true,
+        }),
+        facets: sampleFacets,
+      })
+    );
+    for (const expectedAria of [
+      'Remover filtro Estado: SP',
+      'Remover filtro Cidade: São Paulo',
+      'Remover filtro Remoto',
+      'Remover filtro Sênior',
+      'Remover filtro Com salário',
+    ]) {
+      assert.ok(
+        htmlActiveBar.includes(`aria-label="${expectedAria}"`),
+        `PublicActiveFiltersBar deve renderizar botão "${expectedAria}" (D-16)`
+      );
+    }
+    assert.ok(htmlActiveBar.includes('Limpar filtros'), 'PublicActiveFiltersBar deve renderizar Limpar filtros');
+
+    // 6g. PublicSortSelect renders Mais recentes by default and Relevância when q is present
+    const htmlSortDefault = renderWithRouter(
+      React.createElement(PublicSortSelect, {
+        filters: normalizePublicJobFilterState({ q: '', ordem: 'relevancia' }),
+      })
+    );
+    assert.ok(
+      htmlSortDefault.includes('Mais recentes'),
+      'PublicSortSelect sem q deve renderizar Mais recentes como ativo (D-15)'
+    );
+    assert.strictEqual(
+      htmlSortDefault.includes('>Relevância<'),
+      false,
+      'PublicSortSelect sem q nunca deve renderizar Relevância como ativo (D-15)'
+    );
+    const htmlSortRelevance = renderWithRouter(
+      React.createElement(PublicSortSelect, {
+        filters: normalizePublicJobFilterState({ q: 'react', ordem: 'relevancia' }),
+      })
+    );
+    assert.ok(
+      htmlSortRelevance.includes('Relevância'),
+      'PublicSortSelect com q ativo e ordem=relevancia deve renderizar Relevância (D-15)'
+    );
+
+    // 6h. PublicPagination & PublicEmptyState preserve full filter state (D-16)
+    const facetedPageFilters = normalizePublicJobFilterState({
+      uf: 'SP',
+      modalidade: ['remoto'],
+      page: 1,
+    });
+    const htmlPagination = renderToStaticMarkup(
+      React.createElement(PublicPagination, {
+        page: 1,
+        totalPages: 3,
+        totalCount: 60,
+        filters: facetedPageFilters,
+      })
+    );
+    assert.ok(
+      htmlPagination.includes('href="/vagas?uf=SP&amp;modalidade=remoto&amp;page=2"'),
+      `PublicPagination deve preservar uf=SP&modalidade=remoto no link page=2: ${htmlPagination}`
+    );
+
+    const htmlEmptyFaceted = renderToStaticMarkup(
+      React.createElement(PublicEmptyState, {
+        filters: normalizePublicJobFilterState({
+          q: 'rust',
+          uf: 'SP',
+          modalidade: ['remoto'],
+          page: 3,
+        }),
+        page: 3,
+        totalPages: 1,
+      })
+    );
+    assert.ok(
+      htmlEmptyFaceted.includes('href="/vagas?q=rust&amp;uf=SP&amp;modalidade=remoto"') &&
+        htmlEmptyFaceted.includes('Voltar para a página 1'),
+      'PublicEmptyState deve preservar filtros ativos ao voltar para a página 1 (D-16)'
+    );
+    assert.ok(
+      htmlEmptyFaceted.includes('href="/vagas?q=rust"') &&
+        htmlEmptyFaceted.includes('Limpar filtros'),
+      'PublicEmptyState deve renderizar CTA Limpar filtros preservando q (D-16)'
+    );
+
+    console.log('  ✅ [PASS] Seção 6: Contratos SSR de todos os componentes Phase 2 aprovados');
+
+    // =========================================================================
+    // SEÇÃO 7: Tailwind v3.4.19 & Design System Static Hygiene Audit
+    // =========================================================================
+    console.log('\n--- 7. Auditoria Estática Tailwind v3.4.19, @base-ui/react & Design System ---');
+
+    const auditedUiAndPortalFiles = [
+      'src/components/ui/checkbox.tsx',
+      'src/components/ui/switch.tsx',
+      'src/components/ui/select.tsx',
+      'src/components/ui/scroll-area.tsx',
+      'src/components/ui/label.tsx',
+      'src/components/portal/PublicFacetSidebar.tsx',
+      'src/components/portal/PublicMobileFilterSheet.tsx',
+      'src/components/portal/PublicActiveFiltersBar.tsx',
+      'src/components/portal/PublicSortSelect.tsx',
+      'src/components/portal/PublicSearchBar.tsx',
+      'src/components/portal/PublicPagination.tsx',
+      'src/components/portal/PublicEmptyState.tsx',
+      'src/components/portal/PublicHeader.tsx',
+      'src/components/portal/PublicFooter.tsx',
+    ];
+
+    const v4DataShorthandRegex = /\bdata-(?!slot=|size=|align-|orientation=|\[)[a-z-]+:/;
+    const v4VarShorthandRegex = /\b(?:w|h|min-w|max-w|min-h|max-h|origin)-\(--/;
+    const v4UtilityRegex = /\b(?:outline-hidden|shadow-2xs)\b/;
+    const radixAsChildRegex = /\basChild\b/;
+    const hardcodedColorRegex =
+      /\b(?:bg-white|text-black|bg-black|text-white|bg-slate-|bg-gray-|bg-zinc-|text-slate-|text-gray-|text-zinc-|border-slate-|border-gray-)\b/;
+
+    for (const relPath of auditedUiAndPortalFiles) {
+      const absPath = path.resolve(process.cwd(), relPath);
+      const source = fs.readFileSync(absPath, 'utf8');
+      assert.strictEqual(
+        v4DataShorthandRegex.test(source),
+        false,
+        `${relPath} não pode usar data-* sem colchetes (sintaxe Tailwind v4 incompatível com v3.4.19)`
+      );
+      assert.strictEqual(
+        v4VarShorthandRegex.test(source),
+        false,
+        `${relPath} não pode usar shorthand de CSS var sem colchetes (ex: max-h-(--...))`
+      );
+      assert.strictEqual(
+        v4UtilityRegex.test(source),
+        false,
+        `${relPath} não pode usar utilitários exclusivos Tailwind v4 (outline-hidden / shadow-2xs)`
+      );
+      assert.strictEqual(
+        radixAsChildRegex.test(source),
+        false,
+        `${relPath} não pode usar prop asChild (usar render={} ou buttonVariants com @base-ui/react)`
+      );
+      assert.strictEqual(
+        hardcodedColorRegex.test(source),
+        false,
+        `${relPath} não pode usar cores absolutas/hardcoded; usar tokens semânticos HSL`
+      );
+    }
+
+    for (const alignedFile of [
+      'src/components/portal/PublicHeader.tsx',
+      'src/components/portal/PublicFooter.tsx',
+      'src/app/(portal)/vagas/loading.tsx',
+      'src/app/(portal)/vagas/page.tsx',
+    ]) {
+      const content = fs.readFileSync(path.resolve(process.cwd(), alignedFile), 'utf8');
+      assert.ok(content.includes('max-w-6xl'), `${alignedFile} deve alinhar container para max-w-6xl (D-01)`);
+    }
+
+    const portalLayoutContent = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/app/(portal)/layout.tsx'),
+      'utf8'
+    );
+    assert.ok(
+      portalLayoutContent.includes('overflow-x-clip'),
+      'src/app/(portal)/layout.tsx deve preservar overflow-x-clip para manter sticky header e sidebar (D-01/D-02)'
+    );
+    assert.strictEqual(
+      portalLayoutContent.includes('overflow-x-hidden'),
+      false,
+      'src/app/(portal)/layout.tsx não pode trocar overflow-x-clip por overflow-x-hidden'
+    );
+    assert.ok(
+      portalLayoutContent.includes('metadataBase'),
+      'src/app/(portal)/layout.tsx deve exportar metadataBase'
+    );
+
+    const vagasPageContent = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/app/(portal)/vagas/page.tsx'),
+      'utf8'
+    );
+    assert.ok(
+      vagasPageContent.includes("export const dynamic = 'force-dynamic'"),
+      'vagas/page.tsx deve manter force-dynamic (T-02-08)'
+    );
+    assert.ok(
+      vagasPageContent.includes('<Suspense') && vagasPageContent.includes('<PublicSearchBar'),
+      'vagas/page.tsx deve manter PublicSearchBar envolto em <Suspense>'
+    );
+
+    const sortSelectContent = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/portal/PublicSortSelect.tsx'),
+      'utf8'
+    );
+    assert.ok(
+      sortSelectContent.includes('disabled={!hasQuery}'),
+      'PublicSortSelect deve desabilitar a opção Relevância quando q estiver vazio (D-15)'
+    );
+
+    console.log('  ✅ [PASS] Seção 7: Auditoria estática Tailwind v3, @base-ui/react e Design System aprovada');
   } finally {
     try {
       dbModule?.db.close();
