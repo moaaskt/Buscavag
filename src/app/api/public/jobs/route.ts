@@ -21,6 +21,7 @@ export async function GET(request: NextRequest) {
       senioridade: senioridadeAll.length > 0 ? senioridadeAll.join(',') : undefined,
       salario: searchParams.get('salario') ?? undefined,
       ordem: searchParams.get('ordem') ?? undefined,
+      periodo: searchParams.get('periodo') ?? undefined,
     });
 
     if (!parsed.success) {
