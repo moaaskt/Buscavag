@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { NextRequest } from 'next/server';
 
 function sha256File(filePath: string): string {
@@ -237,6 +239,221 @@ async function runPhase6CatalogRefinementTests() {
       }
     }
     console.log('  ✅ [PASS] Bloco 2: janelas 24h/3d/7d, fronteiras exatas ±1s, D-08 e facetas coerentes');
+
+    // ---------------------------------------------------------------------
+    // Block 3: List vs. Grid View Mode & SSR Hydration Guard (SEARCH-09, D-09..D-12)
+    // ---------------------------------------------------------------------
+    console.log('\n--- 3. List vs. Grid View Mode & SSR Hydration Guard ---');
+
+    // SCOPE LIMIT (explicit): renderToStaticMarkup only proves the SERVER snapshot
+    // is 'list' (server/first-client-frame parity, i.e. absence of hydration MISMATCH).
+    // It does NOT prove absence of FLICKER nor persistence after reload; those are
+    // covered by the mandatory browser verification in Task 3.
+
+    const {
+      getViewModeSnapshot,
+      getViewModeServerSnapshot,
+      VIEW_MODE_STORAGE_KEY,
+    } = await import('./hooks/useViewMode');
+    const { PublicJobsContainer } = await import('./components/portal/PublicJobsContainer');
+    const { PublicJobCard } = await import('./components/portal/PublicJobCard');
+    const { PublicViewModeToggle } = await import('./components/portal/PublicViewModeToggle');
+    type PublicJobItemType = import('./db/publicJobRepository').PublicJobItem;
+
+    // 3.1 Unit test getSnapshot / getServerSnapshot in isolation (stub localStorage)
+    console.log('  Testing getSnapshot / getServerSnapshot in isolation...');
+    assert.strictEqual(
+      getViewModeServerSnapshot(),
+      'list',
+      'getServerSnapshot MUST unconditionally return "list"'
+    );
+
+    const originalLocalStorage = globalThis.localStorage;
+    try {
+      // 1. 'grid' -> 'grid'
+      (globalThis as any).localStorage = {
+        getItem: (k: string) => (k === VIEW_MODE_STORAGE_KEY ? 'grid' : null),
+      };
+      assert.strictEqual(getViewModeSnapshot(), 'grid', 'getSnapshot returns "grid" when stored value is grid');
+
+      // 2. 'list' -> 'list'
+      (globalThis as any).localStorage = {
+        getItem: (k: string) => (k === VIEW_MODE_STORAGE_KEY ? 'list' : null),
+      };
+      assert.strictEqual(getViewModeSnapshot(), 'list', 'getSnapshot returns "list" when stored value is list');
+
+      // 3. null -> 'list'
+      (globalThis as any).localStorage = {
+        getItem: () => null,
+      };
+      assert.strictEqual(getViewModeSnapshot(), 'list', 'getSnapshot returns "list" when stored value is null');
+
+      // 4. garbage -> 'list'
+      (globalThis as any).localStorage = {
+        getItem: () => 'invalid_mode_xyz',
+      };
+      assert.strictEqual(getViewModeSnapshot(), 'list', 'getSnapshot returns "list" when stored value is invalid/garbage');
+
+      // 5. throwing storage -> 'list'
+      (globalThis as any).localStorage = {
+        getItem: () => {
+          throw new Error('Access denied (restricted private browsing)');
+        },
+      };
+      assert.strictEqual(getViewModeSnapshot(), 'list', 'getSnapshot returns "list" when storage throws (privacy mode)');
+    } finally {
+      (globalThis as any).localStorage = originalLocalStorage;
+    }
+
+    // 3.2 SSR Markup tests
+    const sampleJobWithSalary: PublicJobItemType = {
+      id: 'job-sample-1',
+      slug: 'desenvolvedor-frontend-senior-job-sample-1',
+      url: 'https://example.com/vagas/job-sample-1',
+      safeUrl: 'https://example.com/vagas/job-sample-1',
+      title: 'Desenvolvedor Frontend Sênior',
+      company: 'TechCorp Brasil',
+      platform: 'gupy',
+      platformLabel: 'Gupy',
+      location: 'São Paulo, SP',
+      city: 'São Paulo',
+      state: 'SP',
+      workModel: 'Híbrido',
+      requiredSeniority: 'Sênior',
+      salary: 'R$ 15.000',
+      category: 'Frontend',
+      techStack: ['React', 'TypeScript', 'Next.js', 'Tailwind'],
+      publishedAt: '2026-06-15T10:00:00.000Z',
+      createdAt: '2026-06-15T10:00:00.000Z',
+      publishedAtLabel: 'há 2 horas',
+    };
+
+    const sampleJobWithoutSalary: PublicJobItemType = {
+      id: 'job-sample-2',
+      slug: 'engenheiro-de-dados-junior-job-sample-2',
+      url: 'https://example.com/vagas/job-sample-2',
+      safeUrl: 'https://example.com/vagas/job-sample-2',
+      title: 'Engenheiro de Dados Júnior',
+      company: 'DataSolutions',
+      platform: 'greenhouse',
+      platformLabel: 'Greenhouse',
+      location: 'Remoto',
+      city: null,
+      state: null,
+      workModel: 'Remoto',
+      requiredSeniority: 'Júnior',
+      salary: null,
+      category: 'Data',
+      techStack: ['Python', 'SQL'],
+      publishedAt: '2026-06-15T11:00:00.000Z',
+      createdAt: '2026-06-15T11:00:00.000Z',
+      publishedAtLabel: 'há 1 hora',
+    };
+
+    // PublicJobsContainer SSR: renders default 'list' layout with flex flex-col gap-3
+    const containerHtml = renderToStaticMarkup(
+      React.createElement(PublicJobsContainer, {
+        jobs: [sampleJobWithSalary, sampleJobWithoutSalary],
+      })
+    );
+    assert.ok(
+      containerHtml.includes('flex flex-col gap-3'),
+      'PublicJobsContainer DEVE renderizar com "flex flex-col gap-3" no SSR (snapshot de servidor list)'
+    );
+    assert.ok(
+      !containerHtml.includes('grid-cols-1 md:grid-cols-2'),
+      'PublicJobsContainer no SSR NÃO deve conter classes de grid para prevenir hydration mismatch'
+    );
+    assert.ok(containerHtml.includes('Desenvolvedor Frontend Sênior'));
+    assert.ok(containerHtml.includes('Engenheiro de Dados Júnior'));
+
+    // PublicJobCard in List Mode:
+    const listHtml = renderToStaticMarkup(
+      React.createElement(PublicJobCard, { job: sampleJobWithSalary, layout: 'list' })
+    );
+    assert.ok(
+      listHtml.includes('flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between'),
+      'PublicJobCard layout="list" deve renderizar layout horizontal'
+    );
+    assert.ok(
+      !listHtml.includes('line-clamp-2 min-h-[2.75rem]'),
+      'PublicJobCard layout="list" não deve aplicar line-clamp de grid'
+    );
+
+    // Essential fields in List Mode:
+    assert.ok(listHtml.includes('TechCorp Brasil'), 'Empresa presente em list mode');
+    assert.ok(listHtml.includes('Desenvolvedor Frontend Sênior'), 'Título presente em list mode');
+    assert.ok(listHtml.includes('Híbrido'), 'Modalidade presente em list mode');
+    assert.ok(listHtml.includes('Sênior'), 'Senioridade presente em list mode');
+    assert.ok(listHtml.includes('R$ 15.000'), 'Salário presente em list mode');
+    assert.ok(listHtml.includes('Gupy'), 'Plataforma presente em list mode');
+    assert.ok(listHtml.includes('https://example.com/vagas/job-sample-1'), 'URL da vaga presente em list mode');
+    assert.ok(listHtml.includes('rel="noopener noreferrer"'), 'rel noopener presente em list mode');
+
+    // PublicJobCard in Grid Mode:
+    const gridHtml = renderToStaticMarkup(
+      React.createElement(PublicJobCard, { job: sampleJobWithSalary, layout: 'grid' })
+    );
+    assert.ok(
+      gridHtml.includes('flex flex-col justify-between h-full'),
+      'PublicJobCard layout="grid" deve ter "flex flex-col justify-between h-full" no article'
+    );
+    assert.ok(
+      gridHtml.includes('line-clamp-2 min-h-[2.75rem]'),
+      'PublicJobCard layout="grid" deve ter "line-clamp-2 min-h-[2.75rem]" no título h2'
+    );
+    assert.ok(
+      gridHtml.includes('pt-3 mt-auto border-t border-border/50'),
+      'PublicJobCard layout="grid" deve ter container de CTA com mt-auto e border-t'
+    );
+    assert.ok(
+      gridHtml.includes('w-full'),
+      'PublicJobCard layout="grid" deve ter botão CTA ocupando largura total (w-full)'
+    );
+
+    // Essential fields in Grid Mode (zero data loss):
+    assert.ok(gridHtml.includes('TechCorp Brasil'), 'Empresa presente em grid mode');
+    assert.ok(gridHtml.includes('Desenvolvedor Frontend Sênior'), 'Título presente em grid mode');
+    assert.ok(gridHtml.includes('Híbrido'), 'Modalidade presente em grid mode');
+    assert.ok(gridHtml.includes('Sênior'), 'Senioridade presente em grid mode');
+    assert.ok(gridHtml.includes('R$ 15.000'), 'Salário presente em grid mode');
+    assert.ok(
+      gridHtml.includes('text-emerald-700'),
+      'Salário com badge semântico destacado (text-emerald-700)'
+    );
+    assert.ok(gridHtml.includes('Gupy'), 'Plataforma presente em grid mode');
+    assert.ok(gridHtml.includes('https://example.com/vagas/job-sample-1'), 'URL da vaga presente em grid mode');
+    assert.ok(gridHtml.includes('rel="noopener noreferrer"'), 'rel noopener presente em grid mode');
+
+    // Tech tags slicing: list mode slices up to 3, grid mode slices up to 2
+    assert.ok(listHtml.includes('Next.js'), 'List mode deve incluir até 3 tags (Next.js presente)');
+    assert.ok(!gridHtml.includes('Next.js'), 'Grid mode deve limitar a 2 tags (Next.js omitido)');
+    assert.ok(gridHtml.includes('React') && gridHtml.includes('TypeScript'), 'Grid mode preserva as 2 primeiras tags');
+
+    // PublicViewModeToggle in SSR
+    const toggleHtml = renderToStaticMarkup(React.createElement(PublicViewModeToggle));
+    assert.ok(
+      toggleHtml.includes('aria-label="Modo de visualização do catálogo"'),
+      'PublicViewModeToggle deve ter container acessível com aria-label'
+    );
+    assert.ok(
+      toggleHtml.includes('Visualização em lista'),
+      'PublicViewModeToggle deve conter botão de lista acessível'
+    );
+    assert.ok(
+      toggleHtml.includes('Visualização em grade'),
+      'PublicViewModeToggle deve conter botão de grade acessível'
+    );
+    assert.ok(
+      toggleHtml.includes('aria-pressed="true"'),
+      'Botão lista deve ter aria-pressed="true" no SSR por padrão'
+    );
+    assert.ok(
+      toggleHtml.includes('aria-pressed="false"'),
+      'Botão grade deve ter aria-pressed="false" no SSR por padrão'
+    );
+
+    console.log('  ✅ [PASS] Bloco 3: Alternância Lista vs Grade, salvaguarda SSR anti-mismatch e contratos semânticos');
 
     // ---------------------------------------------------------------------
     // Block 5: API route
