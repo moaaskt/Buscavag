@@ -1,11 +1,17 @@
 'use client';
 
-import React, { useTransition } from 'react';
+import React, { useEffect, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { RotateCcw } from 'lucide-react';
+import { ChevronDown, ChevronUp, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@/components/ui/collapsible';
 import { Label } from '@/components/ui/label';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import {
   Select,
   SelectContent,
@@ -24,6 +30,7 @@ import {
   countActivePublicFilters,
   mergePublicJobFiltersResetPage,
   normalizePublicJobFilterState,
+  type PeriodSlug,
   type PublicJobFilterState,
   type SenioritySlug,
   type WorkModelSlug,
@@ -47,6 +54,14 @@ export function PublicFacetSections({
   isPending = false,
   idPrefix = 'desktop-facet',
 }: PublicFacetSectionsProps) {
+  const [isLocationOpen, setIsLocationOpen] = useState(Boolean(filters.uf));
+
+  useEffect(() => {
+    if (filters.uf) {
+      setIsLocationOpen(true);
+    }
+  }, [filters.uf]);
+
   const stateOptions = facets.states.map((state) => ({
     value: state.uf,
     label: `${state.uf} — ${state.name} (${state.count})`,
@@ -132,157 +147,73 @@ export function PublicFacetSections({
 
   return (
     <div className="space-y-4">
-      <section aria-labelledby={`${idPrefix}-location-heading`} className="space-y-3">
+      {/* Seção 1: Período de Publicação (Aberto) */}
+      <section aria-labelledby={`${idPrefix}-period-heading`} className="space-y-2.5">
         <h3
-          id={`${idPrefix}-location-heading`}
+          id={`${idPrefix}-period-heading`}
           className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
         >
-          Localização
+          Período de Publicação
         </h3>
 
-        <div className="space-y-1.5">
-          <Label
-            htmlFor={`${idPrefix}-uf`}
-            className="text-xs font-medium text-muted-foreground"
-          >
-            Estado (UF)
-          </Label>
-          <Select
-            value={filters.uf ?? ALL_STATES_VALUE}
-            items={stateItemsMap}
-            disabled={isPending}
-            onValueChange={(value) => {
-              const nextUf =
-                !value || value === ALL_STATES_VALUE ? null : value;
-              onChangeFilters(
-                mergePublicJobFiltersResetPage(filters, {
-                  uf: nextUf,
-                  cidade: null,
-                })
-              );
-            }}
-          >
-            <SelectTrigger
-              id={`${idPrefix}-uf`}
-              size="sm"
-              aria-label="Selecionar estado (UF)"
-              className="w-full"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent align="start">
-              <SelectItem value={ALL_STATES_VALUE}>Todo o Brasil</SelectItem>
-              {stateOptions.map((option) => (
-                <SelectItem key={option.value} value={option.value}>
-                  {option.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-
-        {filters.uf !== null && (
-          <div className="space-y-1.5">
+        <RadioGroup
+          value={filters.periodo ?? 'todos'}
+          disabled={isPending}
+          onValueChange={(val) => {
+            const nextPeriodo = val === 'todos' ? undefined : (val as PeriodSlug);
+            onChangeFilters(
+              mergePublicJobFiltersResetPage(filters, { periodo: nextPeriodo })
+            );
+          }}
+        >
+          <div className="flex items-center gap-2">
+            <RadioGroupItem value="todos" id={`${idPrefix}-period-todos`} />
             <Label
-              htmlFor={`${idPrefix}-city`}
-              className="text-xs font-medium text-muted-foreground"
+              htmlFor={`${idPrefix}-period-todos`}
+              className="text-sm font-normal text-foreground cursor-pointer"
             >
-              Cidade
+              Qualquer período
             </Label>
-            <Select
-              value={filters.cidade ?? ALL_CITIES_VALUE}
-              items={cityItemsMap}
-              disabled={isPending}
-              onValueChange={(value) => {
-                const nextCity =
-                  !value || value === ALL_CITIES_VALUE ? null : value;
-                onChangeFilters(
-                  mergePublicJobFiltersResetPage(filters, {
-                    cidade: nextCity,
-                  })
-                );
-              }}
+          </div>
+          <div className="flex items-center gap-2">
+            <RadioGroupItem value="24h" id={`${idPrefix}-period-24h`} />
+            <Label
+              htmlFor={`${idPrefix}-period-24h`}
+              className="text-sm font-normal text-foreground cursor-pointer"
             >
-              <SelectTrigger
-                id={`${idPrefix}-city`}
-                size="sm"
-                aria-label="Selecionar cidade"
-                className="w-full"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent align="start">
-                <SelectItem value={ALL_CITIES_VALUE}>{allCitiesLabel}</SelectItem>
-                {cityOptions.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              Últimas 24 horas
+            </Label>
           </div>
-        )}
-
-        {filters.uf !== null && (
-          <div className="rounded-lg border border-border/60 bg-muted/40 p-2.5 space-y-1.5">
-            <div className="flex items-start justify-between gap-2">
-              <Label
-                htmlFor={`${idPrefix}-include-remote`}
-                className={cn(
-                  'flex-1 text-xs font-medium leading-snug',
-                  isRemoteToggleEnabled
-                    ? 'cursor-pointer text-foreground'
-                    : 'cursor-not-allowed text-muted-foreground opacity-70'
-                )}
-              >
-                <span>
-                  Incluir vagas 100% remotas
-                  {isRemoteToggleEnabled && (
-                    <span className="ml-1 font-mono text-xs text-muted-foreground">
-                      (+{facets.remoteAdditionCount})
-                    </span>
-                  )}
-                </span>
-              </Label>
-              <Switch
-                id={`${idPrefix}-include-remote`}
-                size="sm"
-                checked={isRemoteToggleChecked}
-                disabled={isPending || !isRemoteToggleEnabled}
-                onCheckedChange={(checked) => {
-                  if (!isRemoteToggleEnabled) return;
-                  onChangeFilters(
-                    mergePublicJobFiltersResetPage(filters, {
-                      incluirRemoto: checked,
-                    })
-                  );
-                }}
-                aria-label="Incluir vagas 100% remotas"
-              />
-            </div>
-
-            {remoteToggleState === 'disabled_contradictory' && (
-              <p className="text-[11px] leading-snug text-muted-foreground">
-                Indisponível com modalidade presencial ou híbrida selecionada.
-              </p>
-            )}
-            {remoteToggleState === 'disabled_redundant' && (
-              <p className="text-[11px] leading-snug text-muted-foreground">
-                Já contemplado pelo filtro de modalidade Remoto.
-              </p>
-            )}
+          <div className="flex items-center gap-2">
+            <RadioGroupItem value="3d" id={`${idPrefix}-period-3d`} />
+            <Label
+              htmlFor={`${idPrefix}-period-3d`}
+              className="text-sm font-normal text-foreground cursor-pointer"
+            >
+              Últimos 3 dias
+            </Label>
           </div>
-        )}
+          <div className="flex items-center gap-2">
+            <RadioGroupItem value="7d" id={`${idPrefix}-period-7d`} />
+            <Label
+              htmlFor={`${idPrefix}-period-7d`}
+              className="text-sm font-normal text-foreground cursor-pointer"
+            >
+              Últimos 7 dias
+            </Label>
+          </div>
+        </RadioGroup>
       </section>
 
       <Separator className="h-px bg-border/60" />
 
+      {/* Seção 2: Modalidade de Trabalho (Aberto) */}
       <section aria-labelledby={`${idPrefix}-work-model-heading`} className="space-y-2.5">
         <h3
           id={`${idPrefix}-work-model-heading`}
           className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
         >
-          Modalidade
+          Modalidade de Trabalho
         </h3>
 
         <div className="space-y-2">
@@ -321,6 +252,7 @@ export function PublicFacetSections({
 
       <Separator className="h-px bg-border/60" />
 
+      {/* Seção 3: Senioridade (Aberto) */}
       <section aria-labelledby={`${idPrefix}-seniority-heading`} className="space-y-2.5">
         <h3
           id={`${idPrefix}-seniority-heading`}
@@ -396,39 +328,157 @@ export function PublicFacetSections({
 
       <Separator className="h-px bg-border/60" />
 
-      <section aria-labelledby={`${idPrefix}-salary-heading`} className="space-y-2.5">
-        <h3
-          id={`${idPrefix}-salary-heading`}
-          className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
-        >
-          Remuneração
-        </h3>
-
-        <div className="flex items-center justify-between gap-2">
-          <Label
-            htmlFor={`${idPrefix}-salary`}
-            className="flex-1 text-sm font-normal text-foreground cursor-pointer leading-snug"
+      {/* Seção 4: Localização (Colapsável com Chevron) */}
+      <section aria-labelledby={`${idPrefix}-location-heading`} className="space-y-2">
+        <Collapsible open={isLocationOpen} onOpenChange={setIsLocationOpen}>
+          <CollapsibleTrigger
+            id={`${idPrefix}-location-heading`}
+            className="flex w-full items-center justify-between py-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded-sm"
           >
-            Apenas vagas com salário divulgado
-          </Label>
-          <div className="flex items-center gap-2 shrink-0">
-            <span className="font-mono text-xs text-muted-foreground">
-              ({facets.hasSalaryCount})
-            </span>
-            <Switch
-              id={`${idPrefix}-salary`}
-              size="sm"
-              checked={filters.salario}
-              disabled={isPending}
-              onCheckedChange={(checked) =>
-                onChangeFilters(
-                  mergePublicJobFiltersResetPage(filters, { salario: checked })
-                )
-              }
-              aria-label="Apenas vagas com salário divulgado"
-            />
-          </div>
-        </div>
+            <span>Localização</span>
+            {isLocationOpen ? (
+              <ChevronUp className="h-4 w-4" />
+            ) : (
+              <ChevronDown className="h-4 w-4" />
+            )}
+          </CollapsibleTrigger>
+
+          <CollapsibleContent className="space-y-3 pt-2">
+            <div className="space-y-1.5">
+              <Label
+                htmlFor={`${idPrefix}-uf`}
+                className="text-xs font-medium text-muted-foreground"
+              >
+                Estado (UF)
+              </Label>
+              <Select
+                value={filters.uf ?? ALL_STATES_VALUE}
+                items={stateItemsMap}
+                disabled={isPending}
+                onValueChange={(value) => {
+                  const nextUf =
+                    !value || value === ALL_STATES_VALUE ? null : value;
+                  onChangeFilters(
+                    mergePublicJobFiltersResetPage(filters, {
+                      uf: nextUf,
+                      cidade: null,
+                    })
+                  );
+                }}
+              >
+                <SelectTrigger
+                  id={`${idPrefix}-uf`}
+                  size="sm"
+                  aria-label="Selecionar estado (UF)"
+                  className="w-full"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent align="start">
+                  <SelectItem value={ALL_STATES_VALUE}>Todo o Brasil</SelectItem>
+                  {stateOptions.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            {filters.uf !== null && (
+              <div className="space-y-1.5">
+                <Label
+                  htmlFor={`${idPrefix}-city`}
+                  className="text-xs font-medium text-muted-foreground"
+                >
+                  Cidade
+                </Label>
+                <Select
+                  value={filters.cidade ?? ALL_CITIES_VALUE}
+                  items={cityItemsMap}
+                  disabled={isPending}
+                  onValueChange={(value) => {
+                    const nextCity =
+                      !value || value === ALL_CITIES_VALUE ? null : value;
+                    onChangeFilters(
+                      mergePublicJobFiltersResetPage(filters, {
+                        cidade: nextCity,
+                      })
+                    );
+                  }}
+                >
+                  <SelectTrigger
+                    id={`${idPrefix}-city`}
+                    size="sm"
+                    aria-label="Selecionar cidade"
+                    className="w-full"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent align="start">
+                    <SelectItem value={ALL_CITIES_VALUE}>{allCitiesLabel}</SelectItem>
+                    {cityOptions.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+
+            {filters.uf !== null && (
+              <div className="rounded-lg border border-border/60 bg-muted/40 p-2.5 space-y-1.5">
+                <div className="flex items-start justify-between gap-2">
+                  <Label
+                    htmlFor={`${idPrefix}-include-remote`}
+                    className={cn(
+                      'flex-1 text-xs font-medium leading-snug',
+                      isRemoteToggleEnabled
+                        ? 'cursor-pointer text-foreground'
+                        : 'cursor-not-allowed text-muted-foreground opacity-70'
+                    )}
+                  >
+                    <span>
+                      Incluir vagas 100% remotas
+                      {isRemoteToggleEnabled && (
+                        <span className="ml-1 font-mono text-xs text-muted-foreground">
+                          (+{facets.remoteAdditionCount})
+                        </span>
+                      )}
+                    </span>
+                  </Label>
+                  <Switch
+                    id={`${idPrefix}-include-remote`}
+                    size="sm"
+                    checked={isRemoteToggleChecked}
+                    disabled={isPending || !isRemoteToggleEnabled}
+                    onCheckedChange={(checked) => {
+                      if (!isRemoteToggleEnabled) return;
+                      onChangeFilters(
+                        mergePublicJobFiltersResetPage(filters, {
+                          incluirRemoto: checked,
+                        })
+                      );
+                    }}
+                    aria-label="Incluir vagas 100% remotas"
+                  />
+                </div>
+
+                {remoteToggleState === 'disabled_contradictory' && (
+                  <p className="text-[11px] leading-snug text-muted-foreground">
+                    Indisponível com modalidade presencial ou híbrida selecionada.
+                  </p>
+                )}
+                {remoteToggleState === 'disabled_redundant' && (
+                  <p className="text-[11px] leading-snug text-muted-foreground">
+                    Já contemplado pelo filtro de modalidade Remoto.
+                  </p>
+                )}
+              </div>
+            )}
+          </CollapsibleContent>
+        </Collapsible>
       </section>
     </div>
   );
