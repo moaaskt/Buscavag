@@ -1,6 +1,12 @@
 import React from 'react';
+import type { Metadata } from 'next';
 import { PublicHeader } from '@/components/portal/PublicHeader';
 import { PublicFooter } from '@/components/portal/PublicFooter';
+import { resolvePublicBaseUrl } from '@/utils/publicJobFilters';
+
+export const metadata: Metadata = {
+  metadataBase: resolvePublicBaseUrl(),
+};
 
 export default function PortalLayout({
   children,
