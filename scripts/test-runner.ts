@@ -89,6 +89,12 @@ const TEST_SUITES: TestSuite[] = [
     description: 'API pública /api/public/jobs, deduplicação CTE, cópia isolada, backup/hash e segurança V4/V5',
   },
   {
+    id: 'phase2-faceted-search',
+    name: 'Public Faceted Search',
+    file: 'src/test-phase2-faceted-search.ts',
+    description: 'Busca facetada tech (UF/Cidade/Remoto, Senioridade, Modalidade, Salário, Ordenação), SEO D-17 e integridade read-only',
+  },
+  {
     id: 'phase92',
     name: 'Fingerprinting & Deduplication',
     file: 'src/test-phase92.ts',
